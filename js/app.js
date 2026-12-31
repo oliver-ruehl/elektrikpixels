@@ -525,6 +525,7 @@ function setTool(name) {
 function syncModifiers() {
   engC.altColorOnly = altDown;
   engC.shiftDitherOnly = shiftDown;
+  engA.filled = shiftDown;
 }
 function toggleTimeline() {
   const td = $('timeline-dock'); if (!td) return;
@@ -586,7 +587,7 @@ function redrawPolyPreview(col, cursor) {
   if (!engA.before || polyPts.length < 1) return;
   engA.current.pix.set(engA.before.pix);
   const pts = cursor ? polyPts.concat([cursor]) : polyPts;
-  if (polyPts.length >= 3 && ($('chkFilled').checked || shiftDown))
+  if (polyPts.length >= 3 && shiftDown)
     engA.polygon(polyPts, col, true);
   for (let i = 0; i + 1 < pts.length; i++)
     engA.putLine(pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1], col);
@@ -597,7 +598,7 @@ function redrawPolyPreview(col, cursor) {
 function finishPoly() {
   if (polyPts.length < 3 || mode !== 'amiga') return;
   if (engA.before) engA.current.pix.set(engA.before.pix);
-  engA.polygon(polyPts, rightBtn ? engA.bk : engA.fg, $('chkFilled').checked || shiftDown);
+  engA.polygon(polyPts, rightBtn ? engA.bk : engA.fg, shiftDown);
   engA.commit(); polyPts = [];
   toast('Polygon done'); render();
 }
@@ -643,7 +644,7 @@ $('viewport').addEventListener('pointerdown', e => {
   if (altDown && mode === 'amiga') { /* eyedropper */ setFG(engA.current.pix[p.y * W + p.x]); return; }
   drawing = true; dragX0 = dragX1 = lastDrawX = p.x; dragY0 = dragY1 = lastDrawY = p.y;
   anchorX = p.x; anchorY = p.y;
-  const filled = $('chkFilled').checked || shiftDown;
+  const filled = shiftDown;
   const multiClick = (activeTool === 'curve' || activeTool === 'polygon') && mode === 'amiga';
   if (!multiClick) beginEdit();
   if (activeTool === 'draw' || activeTool === 'pixel' || activeTool === 'dot' || activeTool === 'line') {
@@ -713,7 +714,7 @@ $('viewport').addEventListener('pointermove', e => {
   }
   if (!drawing || !p.inside) return;
   dragX1 = p.x; dragY1 = p.y;
-  const filled = $('chkFilled').checked || shiftDown;
+  const filled = shiftDown;
   if (activeTool === 'grab brush' || activeTool === 'grab') {
     if (grabMarquee) { grabMarquee.x1 = p.x; grabMarquee.y1 = p.y; render(); }
     return;
@@ -1112,7 +1113,6 @@ function initUI() {
   $('fillSel').onchange = () => { engA.fillType = $('fillSel').value; };
   $('modeSel').onchange = () => { engA.drawMode = $('modeSel').value; };
   $('symmSel').onchange = () => { engA.symmetry = $('symmSel').value; };
-  $('chkFilled').onchange = () => { engA.filled = $('chkFilled').checked; };
   $('chkAspectAmiga').onchange = () => { engA.aspect = $('chkAspectAmiga').checked; render(); };
   $('chkAspect').onchange = () => render();
   $('chkRound').onchange = () => { engC.roundBrush = $('chkRound').checked; };
