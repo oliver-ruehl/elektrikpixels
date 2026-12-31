@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ElektrikPixels — Ultimate Retro Pixel Studio</title>
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 <div id="app">
@@ -29,6 +29,12 @@
         <button type="button" class="menuitem" data-click="btnRedo">Redo <span>Ctrl+Y</span></button>
         <button type="button" class="menuitem" data-click="btnNew">Clear Frame <span>K</span></button>
         <button type="button" class="menuitem" data-click="btnClearBrush">Clear Grabbed Brush <span>X</span></button>
+        <button type="button" class="menuitem" data-click="btnUndo">Undo <span>Ctrl+Z</span></button>
+        <button type="button" class="menuitem" data-ls-action="lsCut">Cut <span>Ctrl+X</span></button>
+        <button type="button" class="menuitem" data-ls-action="lsCopy">Copy <span>Ctrl+C</span></button>
+        <button type="button" class="menuitem" data-ls-action="lsPaste">Paste <span>Ctrl+V</span></button>
+        <button type="button" class="menuitem" data-ls-action="lsDelete">Delete Selection <span>Del</span></button>
+        <button type="button" class="menuitem" data-ls-action="lsSwap">Swap FG / BK <span>X</span></button>
         <button type="button" class="menuitem" data-click="btnFilterInvert">Invert Colours</button>
         <button type="button" class="menuitem" data-click="btnFilterDespeckle">Despeckle</button>
         <button type="button" class="menuitem" data-click="btnFilterBlur">Blur</button>
@@ -40,6 +46,9 @@
       <div class="menu-pop">
         <label class="menuitem">Colour Depth <select id="menuNumColors" title="Amiga colour depth" disabled><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option><option>64</option><option>256</option></select></label>
         <label class="menuitem">Palette <select id="menuPaletteSel" title="Palette" disabled></select></label>
+        <button type="button" class="menuitem" data-ls-action="lsFlipH">Flip Horizontal</button>
+        <button type="button" class="menuitem" data-ls-action="lsFlipV">Flip Vertical</button>
+        <button type="button" class="menuitem" data-ls-action="lsRot90">Rotate 90° CW</button>
         <button type="button" class="menuitem" data-click="btnImportSheet">Import Sprite Sheet…</button>
         <button type="button" class="menuitem" data-click="btnRepair">Repair C64 Clashes</button>
         <a class="menuitem" href="convert.html">Image Converter →</a>
@@ -62,6 +71,9 @@
     </details>
     <details class="menu"><summary>Select</summary>
       <div class="menu-pop">
+        <button type="button" class="menuitem" data-ls-action="lsSelect">Rectangular Marquee <span>J</span></button>
+        <button type="button" class="menuitem" data-ls-action="lsSelectAll">Select All <span>Ctrl+A</span></button>
+        <button type="button" class="menuitem" data-ls-action="lsDeselect">Deselect <span>Ctrl+D</span></button>
         <button type="button" class="menuitem" data-click="btnAddTag">Add Frame Tag</button>
         <button type="button" class="menuitem" data-click="btnDelTag">Remove Frame Tag</button>
       </div>
@@ -287,6 +299,7 @@
 <script src="lib/gif.js?v=1"></script>
 <script src="js/collab.js?v=1"></script>
 <script src="js/extras.js?v=1"></script>
-<script src="js/app.js?v=2"></script>
+<script src="js/libresprite.js?v=2"></script>
+<script src="js/app.js?v=4"></script>
 </body>
 </html>

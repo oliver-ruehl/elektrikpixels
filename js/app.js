@@ -27,6 +27,7 @@ let layers = [], activeLayer = 0;   /* shared overlay layers (indexed 0 = base) 
 let tileMode = false;
 let onionPrev = 1, onionNext = 0, onionStyle = 'tint';
 let lastCursor = null;
+let thumbTmp = null;
 
 /* ---------- helpers ---------- */
 function toast(msg) { $('status').textContent = msg; }
@@ -297,6 +298,7 @@ function drawOverlay() {
     octx.fillStyle = '#ffb84d'; octx.font = `${Math.max(9, 11 / zoom)}px monospace`;
     octx.fillText(`${bw}×${bh}`, ax, Math.max(10 / zoom, ay - 3 / zoom));
   }
+  if (window.EPLibreSprite) window.EPLibreSprite.drawOverlay(octx, zoom, aspectX());
   octx.restore();
   if (window.EPCollab) window.EPCollab.drawCursors(octx, zoom * aspectX());
 }
@@ -306,27 +308,20 @@ function refreshTimeline() {
     box.innerHTML = '';
     for (let i = 0; i < frameCount(); i++) {
       const c = document.createElement('canvas');
-      c.width = 48; c.height = 30; c.className = 'thumb';
+      c.width = 60; c.height = 38; c.className = 'thumb';
       c.onclick = () => setFrameIndex(i);
       c.ondblclick = () => { setFrameIndex(i); duplicateFrame(); };
       box.appendChild(c);
     }
   }
-  const pal = paletteRGB();
+  const tmp = thumbTmp || (thumbTmp = Object.assign(document.createElement('canvas'), { width: W, height: H }));
+  const tmpCtx = tmp.getContext('2d', { willReadFrequently: true });
   Array.from(box.children).forEach((c, i) => {
     c.classList.toggle('active', i === frameIndex());
-    const rgba = (i === frameIndex()) ? null : renderRGBAForFrame(i);
+    const rgba = renderRGBAForFrame(i);
+    tmpCtx.putImageData(new ImageData(rgba, W, H), 0, 0);
     const g = c.getContext('2d');
-    if (rgba) {
-      const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
-      tmp.getContext('2d').putImageData(new ImageData(rgba, W, H), 0, 0);
-      g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, 48, 30);
-    } else {
-      const cur = ctx.getImageData(0, 0, W, H);
-      const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
-      tmp.getContext('2d').putImageData(cur, 0, 0);
-      g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, 48, 30);
-    }
+    g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, c.width, c.height);
   });
   const dots = $('pageDots');
   if (dots.childElementCount !== frameCount()) {
@@ -410,6 +405,7 @@ function refreshUI() {
     b.onclick = () => setTool(name.toLowerCase());
     tbox.appendChild(b);
   });
+  if (window.EPLibreSprite) window.EPLibreSprite.addToolButtons();
   refreshPatterns(); refreshSlots(); refreshPalette(); refreshLayers(); render();
 }
 function setTool(name) { activeTool = name; cancelPolygon(); cancelCurve(); grabMarquee = null; refreshUI(); }
@@ -1158,6 +1154,25 @@ window.addEventListener('keydown', e => {
   if (k === ']') { setFG((fgColor() + 1) % palLen()); return; }
   if (k === 'K' && !e.ctrlKey && !e.metaKey) { clearCurrent(); return; }
   if (k === 'G' && !e.ctrlKey && !e.metaKey) { $('chkGrid').checked = !$('chkGrid').checked; render(); return; }
+  const L = window.EPLibreSprite && window.EPLibreSprite.actions;
+  if (L && (e.ctrlKey || e.metaKey)) {
+    if (K === 'a') { e.preventDefault(); L.lsSelectAll(); return; }
+    if (K === 'd') { e.preventDefault(); L.lsDeselect(); return; }
+    if (K === 'c') { e.preventDefault(); L.lsCopy(); return; }
+    if (K === 'x') { e.preventDefault(); L.lsCut(); return; }
+    if (K === 'v') { e.preventDefault(); L.lsPaste(); return; }
+  }
+  if (L && (e.key === 'Delete' || e.key === 'Backspace') && document.activeElement === document.body) {
+    if (window.EPLibreSprite.getSelection()) { e.preventDefault(); L.lsDelete(); return; }
+  }
+  if (L && !e.ctrlKey && !e.metaKey) {
+    if (K === 'I') { L.lsEyedropper(); return; }
+    if (K === 'E') { L.lsEraser(); return; }
+    if (K === 'M') { L.lsMove(); return; }
+    if (K === 'A') { L.lsSpray(); return; }
+    if (K === 'O' && mode === 'amiga') { L.lsContour(); return; }
+    if (K === 'J') { L.lsSelect(); return; }
+  }
   const toolKeys = mode === 'amiga'
     ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rect', c:'circle', e:'ellipse', w:'poly', b:'brush', t:'text',
         n:'dot', y:'curve', u:'rect', o:'ellipse' }
@@ -1209,16 +1224,32 @@ function init() {
     applyClear: collabApplyClear,
     render, toast, setStatus: setLiveStatus, onPalette: onLivePalette
   });
-  if (window.EPExtras) {
-    window.EPExtras.init({
+  const hostApi = {
       getMode: () => mode,
       getEngine: eng,
       getPalette: paletteRGB,
       renderRGBA: renderRGBAForFrame,
+      getCanvas: () => canvas,
+      getZoom: () => zoom,
+      setZoom: z => { zoom = z; fitMode = false; render(); },
+      getAspect: aspectX,
+      begin: beginEdit,
+      commit: () => { commitEdit(); render(); refreshUI(); if (window.EPCollab) window.EPCollab.modeChanged(); },
+      getFG: fgColor, getBK: bkColor, setFG, setBK,
+      getPix: () => mode === 'amiga' ? engA.current.pix : engC.current.c,
+      getFrameCount: frameCount,
+      getFrameIndex: frameIndex,
+      setFrameIndex,
+      addFrame: duplicateFrame,
+      delFrame: deleteFrame,
+      undo: doUndo, redo: doRedo,
       toast, render, W, H
-    });
+  };
+  if (window.EPExtras) {
+    window.EPExtras.init(hostApi);
     refreshTags();
   }
+  if (window.EPLibreSprite) window.EPLibreSprite.init(hostApi);
   refreshSaveList();
   refreshUI();
   fitCanvas();

@@ -347,69 +347,69 @@ a.navlink:hover{background:#ffca6b;color:#161108}
 }
 /* ---------- Comfortable larger UI scale (buttons, swatches, fonts, bars) ---------- */
 :root{
-  --menubar-h:26px;
-  --tabs-h:30px;
-  --context-h:44px;
-  --colorbar-w:164px;
-  --toolbar-w:58px;
-  --statusbar-h:26px;
-  --timeline-h:190px;
+  --menubar-h:30px;
+  --tabs-h:36px;
+  --context-h:50px;
+  --colorbar-w:190px;
+  --toolbar-w:68px;
+  --statusbar-h:30px;
+  --timeline-h:210px;
 }
-html,body{font-size:13px}
-#menubar .menu>summary{font-size:13px;padding:0 11px}
-.menu-pop{min-width:240px}
-.menu-pop .menuitem{font-size:12px;padding:5px 10px}
-.menu-pop .menuitem span{font-size:11px}
-.menu-pop .menuitem select{font-size:11px;padding:2px 4px}
-.menu-note{font-size:11px;padding:7px 10px}
-#doctabs .tab{font-size:12px;padding:0 12px}
-.colorbar-head{font-size:11px;padding:4px 2px 6px}
-#palette,.palette{grid-template-columns:repeat(8,1fr);gap:2px;margin-bottom:8px}
-#palette .swatch,.palette .swatch{height:18px}
-.swatch{width:18px;height:18px}
-.fgbk-row{margin:6px 0 9px}
-.fgbox{width:26px;height:26px}
-#colorbar summary{font-size:11px;padding:5px 0}
-#colorbar summary::before{font-size:11px}
-button,select,input,textarea{font-size:12px}
-button,select{padding:4px 7px}
-input[type=color]{height:22px}
-input[type=number]{width:52px}
-.btn-row button{font-size:11px;padding:4px 3px}
-.row,.btn-row,.palrow{gap:5px;margin:5px 0}
-.row select,.palrow select,.sliderrow select{font-size:11px;padding:3px 4px}
-.row input[type=text]{font-size:11px;padding:3px 5px}
-.sliderrow{font-size:11px;margin:6px 0}
-.sliderrow label{width:52px}
-.sliderrow output{font-size:12px}
-.opts{gap:4px;margin:6px 0}
-.opts label{font-size:11px;gap:6px}
-#saveList,#tagList{font-size:11px}
-#btnDeleteSave{font-size:11px;padding:4px 6px}
-#contextbar{gap:10px;padding:0 10px;font-size:12px}
-#contextbar label{font-size:12px}
-.ctx-field,.ctx-chk{font-size:12px;gap:5px}
-.ctx-field select,.ctx-sep,#onionStyle{font-size:12px;height:24px;padding:2px 5px}
-.ctx-field input[type=range],#onionPrev,#onionNext{width:76px;height:18px}
-#contextbar select,#contextbar input[type=number]{font-size:12px;padding:3px 5px;height:24px}
-#contextbar input[type=range]{width:76px;height:18px}
-.ctx-sep{height:20px}
-.ctx-cap{font-size:11px}
-#contextbar output{min-width:22px;font-size:12px}
-#tools{padding:0 5px;gap:2px}
-#tools button{width:46px;height:36px;font-size:18px}
-#tools .tool-sep{margin:5px 3px}
-.toolbar-mode{width:40px;height:22px;font-size:11px}
-#layers-col{width:140px;min-width:140px}
-#layers .layer{font-size:11px;padding:4px 5px;gap:5px}
-#layers .layer button{font-size:11px;padding:2px 5px}
-#timeline .thumb{width:60px;height:38px}
-#timeline .thumb::after{font-size:10px}
-#timeline-controls button{font-size:11px;padding:4px 7px}
-#statusbar{font-size:11px;gap:12px;padding:0 10px}
-.status-cell{padding-left:10px}
-#cursorPos{min-width:68px}
-.full-btn{font-size:11px;padding:5px}
+html,body{font-size:15px}
+#menubar .menu>summary{font-size:15px;padding:0 13px}
+.menu-pop{min-width:270px}
+.menu-pop .menuitem{font-size:14px;padding:6px 12px}
+.menu-pop .menuitem span{font-size:12px}
+.menu-pop .menuitem select{font-size:13px;padding:2px 5px}
+.menu-note{font-size:12px;padding:8px 12px}
+#doctabs .tab{font-size:14px;padding:0 15px}
+.colorbar-head{font-size:13px;padding:6px 2px 8px}
+#palette,.palette{grid-template-columns:repeat(8,1fr);gap:2px;margin-bottom:9px}
+#palette .swatch,.palette .swatch{height:22px}
+.swatch{width:22px;height:22px}
+.fgbk-row{margin:8px 0 11px}
+.fgbox{width:32px;height:32px}
+#colorbar summary{font-size:13px;padding:6px 0}
+#colorbar summary::before{font-size:13px}
+button,select,input,textarea{font-size:14px}
+button,select{padding:5px 9px}
+input[type=color]{height:26px}
+input[type=number]{width:60px}
+.btn-row button{font-size:13px;padding:5px 4px}
+.row,.btn-row,.palrow{gap:6px;margin:6px 0}
+.row select,.palrow select,.sliderrow select{font-size:13px;padding:4px 5px}
+.row input[type=text]{font-size:13px;padding:4px 6px}
+.sliderrow{font-size:13px;margin:7px 0}
+.sliderrow label{width:62px}
+.sliderrow output{font-size:14px}
+.opts{gap:5px;margin:7px 0}
+.opts label{font-size:13px;gap:7px}
+#saveList,#tagList{font-size:13px}
+#btnDeleteSave{font-size:13px;padding:5px 8px}
+#contextbar{gap:12px;padding:0 12px;font-size:14px}
+#contextbar label{font-size:13px}
+.ctx-field,.ctx-chk{font-size:13px;gap:6px}
+.ctx-field select,.ctx-sep,#onionStyle{font-size:13px;height:28px;padding:3px 6px}
+.ctx-field input[type=range],#onionPrev,#onionNext{width:86px;height:20px}
+#contextbar select,#contextbar input[type=number]{font-size:13px;padding:4px 6px;height:28px}
+#contextbar input[type=range]{width:86px;height:20px}
+.ctx-sep{height:24px}
+.ctx-cap{font-size:12px}
+#contextbar output{min-width:26px;font-size:14px}
+#tools{padding:0 6px;gap:3px}
+#tools button{width:54px;height:42px;font-size:22px}
+#tools .tool-sep{margin:6px 3px}
+.toolbar-mode{width:48px;height:26px;font-size:13px}
+#layers-col{width:160px;min-width:160px}
+#layers .layer{font-size:13px;padding:5px 6px;gap:6px}
+#layers .layer button{font-size:13px;padding:3px 6px}
+#timeline .thumb{width:72px;height:46px}
+#timeline .thumb::after{font-size:12px}
+#timeline-controls button{font-size:13px;padding:5px 9px}
+#statusbar{font-size:13px;gap:14px;padding:0 12px}
+.status-cell{padding-left:12px}
+#cursorPos{min-width:80px}
+.full-btn{font-size:13px;padding:6px}
 
 @media(max-width:620px){
   #workspace{flex-direction:column}

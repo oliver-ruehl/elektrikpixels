@@ -33,6 +33,7 @@ No install, no account, no build step, no CDN — plain HTML/CSS/JavaScript plus
 - **Dither patterns and colour clashes (C64).** 16 8×8 dither patterns, 8 brush slots, round brush option, 8×8 cell grid, 1.2× wide pixel aspect, VIC-II 4-colour-per-cell clash overlay and **Repair Clash**.
 - **Import / export.** Import images or `.iff` / `.ilbm` / `.anim` / `.kla` by button, `Ctrl+O` or drag-and-drop; export native `.iff` or `.kla`, PNG, and animated GIF89a with configurable delay centiseconds. In-app **Preview** modal plays the animation with pause and delay controls.
 - **Image Converter.** `convert.html` prepares any image for either machine with OKLab/YUV/RGB/Rainbow quantization, Bayer 2×2/4×4/8×8 dithering, brightness/contrast/saturation/blur/threshold, custom palettes, C64 clash enforcement, and one-click **Open in Editor** (undoable).
+- **LibreSprite-style tools and actions.** Extra right-strip tools: Eyedropper (`I`), Eraser (`E`), Move (`M`), Rectangular Marquee (`J`), Magic Wand, Spray/Airbrush (`A`) and Contour (`O`), plus Flip Horizontal/Vertical, Rotate 90°, Select All (`Ctrl+A`), Deselect (`Ctrl+D`), Cut/Copy/Paste (`Ctrl+X/C/V`), Delete Selection and Swap FG/BK (`X`) in the menus. Selection marquee is drawn as a dashed cyan overlay.
 - **Server persistence and Live Paint.** Per-artwork share IDs with browser-scoped owner tokens, plus real-time multi-user painting over WebSocket.
 
 ## Mode Comparison
@@ -114,8 +115,9 @@ The editor itself is static: open `index.html` directly from a local copy to pai
 
 | Path | Purpose |
 | :-- | :-- |
-| `index.html`, `css/style.css` | Editor UI (mode buttons, palette, tools, layers/timeline panel, toolbar) |
+| `index.html`, `css/style.css` | LibreSprite-inspired editor UI (menubar, tabs, left colour bar, context bar, right tool strip, bottom timeline) |
 | `js/app.js` | Mode adapter, shared layers/timeline/onion skin/tiled drawing, input, shortcuts, import/export, server persistence |
+| `js/libresprite.js` | LibreSprite toolset: eyedropper, eraser, move, marquee, magic wand, spray, contour, transforms, clipboard |
 | `js/collab.js` | WebSocket Live Paint client (`window.EPCollab`) |
 | `convert.html`, `js/convert.js` | Standalone Image Converter with hand-off to the editor |
 | `lib/amiga-data.js` | Luxamiga palettes, 10 screen modes, built-in Deluxe Paint brushes, 16 patterns |
