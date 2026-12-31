@@ -351,7 +351,7 @@ a.navlink:hover{background:#ffca6b;color:#161108}
   --tabs-h:36px;
   --context-h:50px;
   --colorbar-w:190px;
-  --toolbar-w:68px;
+  --toolbar-w:86px;
   --statusbar-h:30px;
   --timeline-h:210px;
 }
@@ -396,10 +396,12 @@ input[type=number]{width:60px}
 .ctx-sep{height:24px}
 .ctx-cap{font-size:12px}
 #contextbar output{min-width:26px;font-size:14px}
-#tools{padding:0 6px;gap:3px}
-#tools button{width:54px;height:42px;font-size:22px}
+#tools{padding:0 6px;gap:1px}
+#tools button{width:70px;height:40px;padding:4px}
+#tools button svg{width:100%;height:100%;fill:currentColor;stroke:currentColor;
+  stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;shape-rendering:crispEdges;display:block}
 #tools .tool-sep{margin:6px 3px}
-.toolbar-mode{width:48px;height:26px;font-size:13px}
+.toolbar-mode{width:56px;height:28px;font-size:13px}
 #layers-col{width:160px;min-width:160px}
 #layers .layer{font-size:13px;padding:5px 6px;gap:6px}
 #layers .layer button{font-size:13px;padding:3px 6px}
