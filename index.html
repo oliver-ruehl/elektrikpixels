@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ElektrikPixels — Ultimate Retro Pixel Studio</title>
-<link rel="stylesheet" href="css/style.css?v=14">
+<link rel="stylesheet" href="css/style.css?v=15">
 </head>
 <body>
 <div id="app">
@@ -184,14 +184,13 @@
         <label><input type="checkbox" id="chkDitherTr"> Dither transparency</label>
       </div>
 
-      <details>
-        <summary>Patterns &amp; Brushes</summary>
+      <!-- Collapsed tools & file drawer — keeps colour panel clean like LibreSprite -->
+      <details id="epDrawer">
+        <summary>Tools &amp; File ▾</summary>
+        <div class="minihead"><span>Patterns &amp; Brushes</span></div>
         <div id="patterns" class="patterns"></div>
         <div id="slots" class="slots"></div>
         <button id="btnClearBrush" type="button" class="full-btn" title="Clear grabbed brush">Clear Brush</button>
-      </details>
-      <details>
-        <summary>Extras</summary>
         <div class="minihead"><span>Frame tags</span><span><button id="btnAddTag" type="button" title="Tag current frame">+</button> <button id="btnDelTag" type="button" title="Remove selected tag">−</button></span></div>
         <div class="row"><input id="tagName" type="text" placeholder="Tag name" maxlength="24"><select id="tagList" title="Frame tags"></select></div>
         <div class="minihead"><span>Filters</span></div>
@@ -199,9 +198,7 @@
         <div class="btn-row"><button id="btnFilterShiftH" type="button">Shift H</button><button id="btnFilterShiftV" type="button">Shift V</button></div>
         <div class="minihead"><span>Sprite sheet</span></div>
         <div class="btn-row"><button id="btnSheet" type="button" title="Export sprite sheet PNG + JSON">Export Sheet</button><button id="btnImportSheet" type="button" title="Import a sprite sheet PNG">Import Sheet</button></div>
-      </details>
-      <details open>
-        <summary>File &amp; Share</summary>
+        <div class="minihead"><span>File &amp; Share</span></div>
         <div class="btn-row"><button id="btnLoad" type="button">Import</button><button id="btnSave" type="button">Save</button><button id="btnNew" type="button">Clear</button></div>
         <div class="btn-row"><button id="btnSaveNative" type="button">IFF/.kla</button><button id="btnSavePNG" type="button">PNG</button><button id="btnSaveGIF" type="button">GIF</button></div>
         <div class="row"><label>GIF <input id="gifDelay" type="number" min="1" max="255" value="10" title="Frame delay in centiseconds"> cs</label></div>
@@ -255,12 +252,12 @@
 
   <!-- Row 5: compact playback + status bar -->
   <footer id="statusbar">
-    <span class="play-group">
-      <button type="button" class="play-btn" data-click="btnPrev" title="First / previous frame">|◀</button>
-      <button type="button" class="play-btn" data-click="btnPrev" title="Previous frame">◀</button>
-      <button type="button" class="play-btn" id="btnPlaySmall" data-click="btnPreview" title="Play preview">▶</button>
-      <button type="button" class="play-btn" data-click="btnNext" title="Next frame">▶|</button>
-      <button type="button" class="play-btn" data-click="btnAddFrame" title="Duplicate frame">＋</button>
+    <span class="play-group" role="group" aria-label="Animation playback">
+      <button type="button" class="play-btn" data-click="btnPrev" data-ls-icon="ani_first" title="First frame (ani_first)">|◀</button>
+      <button type="button" class="play-btn" data-click="btnPrev" data-ls-icon="ani_previous" title="Previous frame (ani_previous)">◀</button>
+      <button type="button" class="play-btn" id="btnPlaySmall" data-click="btnPreview" data-ls-icon="ani_play" title="Play preview (ani_play)">▶</button>
+      <button type="button" class="play-btn" data-click="btnNext" data-ls-icon="ani_next" title="Next frame (ani_next)">▶|</button>
+      <button type="button" class="play-btn" data-click="btnAddFrame" data-ls-icon="ani_last" title="Duplicate frame / last (ani_last)">＋</button>
     </span>
     <span class="status" id="status">Ready</span>
     <span class="status-cell" id="cursorPos">0, 0</span>
@@ -296,8 +293,8 @@
 <script src="lib/gif.js?v=1"></script>
 <script src="js/collab.js?v=1"></script>
 <script src="js/extras.js?v=1"></script>
-<script src="js/icons.js?v=3"></script>
-<script src="js/libresprite.js?v=7"></script>
-<script src="js/app.js?v=10"></script>
+<script src="js/icons.js?v=4"></script>
+<script src="js/libresprite.js?v=8"></script>
+<script src="js/app.js?v=11"></script>
 </body>
 </html>
