@@ -153,8 +153,12 @@ if ($method === 'POST') {
     if ($name === 'settings.json' || $name === 'autosave.json') {
         if (!is_array(json_decode($raw, true))) { flock($lock, LOCK_UN); fclose($lock); send(400, ['error' => 'bad_json_data']); }
     }
-    if (file_put_contents($storeDir . '/' . $name, $raw) === false) {
-        flock($lock, LOCK_UN); fclose($lock); send(500, ['error' => 'write_failed']);
+    $tmp = $storeDir . '/.tmp.' . bin2hex(random_bytes(6));
+    if (file_put_contents($tmp, $raw) === false) {
+        @unlink($tmp); flock($lock, LOCK_UN); fclose($lock); send(500, ['error' => 'write_failed']);
+    }
+    if (!rename($tmp, $storeDir . '/' . $name)) {
+        @unlink($tmp); flock($lock, LOCK_UN); fclose($lock); send(500, ['error' => 'rename_failed']);
     }
     flock($lock, LOCK_UN); fclose($lock);
     send(200, ['ok' => true, 'name' => $name, 'size' => strlen($raw)]);

@@ -1079,19 +1079,6 @@ function initUI() {
     e.target.value = '';
   };
 
-  /* LibreSprite-style menu bar actions */
-  const menuActions = {
-    newClear: () => clearCurrent(), openFile: () => $('fileInput').click(),
-    serverSave: () => serverSave(false), serverLoad: () => serverLoad(),
-    shareLink: createShareLink, exportPNG, exportGIF,
-    exportSheet: () => window.EPExtras && window.EPExtras.exportSpriteSheet({ name: 'elektrikpixels' }),
-    undo: doUndo, redo: doRedo, prevFrame: () => setFrameIndex(frameIndex() - 1),
-    nextFrame: () => setFrameIndex(frameIndex() + 1), addFrame: duplicateFrame,
-    delFrame: deleteFrame, play: openPreview, toggleOnion: () => $('btnOnion').click(),
-    toggleGrid: () => { $('chkGrid').checked = !$('chkGrid').checked; render(); },
-    toggleTiled: () => { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); },
-    fitCanvas, repairClash: () => $('btnRepair').click()
-  };
   const invPal = $('btnInvertPalette');
   if (invPal) invPal.onclick = () => {
     if (mode !== 'amiga') { toast('Palette inversion is available in Amiga mode'); return; }
@@ -1116,9 +1103,6 @@ function initUI() {
   document.querySelector('#menubar').addEventListener('click', e => {
     if (e.target.closest('.menu-pop .menuitem')) closeMenus();
   }, true);
-  document.querySelectorAll('#menubar [data-action]').forEach(el => {
-    el.onclick = () => { const fn = menuActions[el.dataset.action]; if (fn) fn(); };
-  });
   document.querySelectorAll('[data-click]').forEach(el => {
     el.onclick = () => { const t = $(el.dataset.click); if (t) t.click(); };
   });

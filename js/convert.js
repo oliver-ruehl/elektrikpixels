@@ -30,6 +30,7 @@ let sourceImage = null, srcName = '';
 let amigaOut = null;   /* { w, h, pix, pal, nPlanes, camg, paletteIdx } */
 let c64Out = null;     /* { pg, palIdx } */
 let mode = 'amiga';
+let enabled = new Array(16).fill(true);  /* C64 per-colour enable toggles */
 
 function setStatus(s) { $('outInfo').textContent = s; }
 function baseName() { return (srcName.replace(/\.[^.]+$/, '') || 'image'); }
@@ -93,13 +94,13 @@ function ditherOffset(x, y, matrix, strength) {
 }
 
 /* ---- Shared preprocessing ---- */
-function preprocess(w, h, smooth) {
+function preprocess(w, h, smooth, fitOverride) {
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const cx = cv.getContext('2d', { willReadFrequently: true });
   cx.fillStyle = '#000'; cx.fillRect(0, 0, w, h);
   cx.imageSmoothingEnabled = smooth;
-  const fit = $('fit').value;
+  const fit = fitOverride || $('fit').value;
   if (fit === 'stretch' || fit === 'source') {
     cx.drawImage(sourceImage, 0, 0, w, h);
   } else {
@@ -178,13 +179,51 @@ function amigaPalette() {
   return { pal: p.rgb.slice(), idx: sel };
 }
 
+/* ---- Amiga target size (screen modes + arbitrary WxH) ---- */
+function parseWxH(str) {
+  const m = String(str || '').trim().match(/^(\d{1,4})\s*[xX×]\s*(\d{1,4})$/);
+  if (!m) return null;
+  const w = +m[1], h = +m[2];
+  return (w >= 1 && w <= 4096 && h >= 1 && h <= 4096) ? { w, h } : null;
+}
+function amigaTarget() {
+  const fit = $('fit').value;
+  const screen = AD.SCREEN_MODES.find(m => m.name === $('screenMode').value) || AD.SCREEN_MODES[0];
+  const sm = AD.SCREEN_MODES.find(m => m.name === fit);
+  if (sm) return { w: sm.w, h: sm.h, camg: sm.camg, screenMode: sm.name, name: sm.name, fitMode: 'stretch' };
+  if (fit === 'source') {
+    const w = sourceImage.naturalWidth || sourceImage.width;
+    const h = sourceImage.naturalHeight || sourceImage.height;
+    return { w, h, camg: screen.camg, screenMode: screen.name, name: 'Source size', fitMode: 'stretch' };
+  }
+  const custom = fit === 'custom' ? parseWxH($('customSize').value) : parseWxH(fit);
+  if (custom) {
+    const screenMode = $('screenMode').value === 'custom' ? 'Custom WxH' : screen.name;
+    return { w: custom.w, h: custom.h, camg: screen.camg, screenMode,
+             name: `${custom.w}×${custom.h} (custom)`, fitMode: 'stretch' };
+  }
+  if ($('screenMode').value === 'custom') {
+    const c = parseWxH($('customSize').value) || { w: 320, h: 200 };
+    return { w: c.w, h: c.h, camg: AD.SCREEN_MODES[0].camg, screenMode: 'Custom WxH',
+             name: `${c.w}×${c.h} (custom)`, fitMode: fit };
+  }
+  return { w: screen.w, h: screen.h, camg: screen.camg, screenMode: screen.name, name: screen.name, fitMode: fit };
+}
+function syncCustomSize() {
+  const fit = $('fit').value;
+  const wantSize = fit === 'custom' || !!parseWxH(fit) || $('screenMode').value === 'custom';
+  $('customSize').hidden = !(mode === 'amiga' && wantSize);
+  for (const opt of $('fit').options) {
+    if (opt.dataset.amiga) { opt.hidden = !isAmigaMode(); opt.disabled = !isAmigaMode(); }
+  }
+}
+function isAmigaMode() { return $('mode').value === 'amiga'; }
+
 /* ---- Amiga conversion ---- */
 function convertAmiga() {
-  const screen = AD.SCREEN_MODES.find(m => m.name === $('screenMode').value) || AD.SCREEN_MODES[0];
-  const fit = $('fit').value;
-  let w = screen.w, h = screen.h;
-  if (fit === 'source') { w = sourceImage.naturalWidth || sourceImage.width; h = sourceImage.naturalHeight || sourceImage.height; }
-  const { cv, data } = preprocess(w, h, $('chkSmooth').checked);
+  const t = amigaTarget();
+  const w = t.w, h = t.h;
+  const { cv, data } = preprocess(w, h, $('chkSmooth').checked, t.fitMode);
   const { pal, idx } = amigaPalette();
   const space = $('metric').value;
   const dither = $('dither').value;
@@ -214,11 +253,11 @@ function convertAmiga() {
   const nPlanes = Math.max(1, Math.min(8, Math.ceil(Math.log2(pal.length))));
   const maxC = (1 << nPlanes) - 1;
   for (let i = 0; i < pix.length; i++) if (pix[i] > maxC) pix[i] = maxC;
-  amigaOut = { w, h, pix, pal, nPlanes, camg: screen.camg, paletteIdx: idx };
+  amigaOut = { w, h, pix, pal, nPlanes, camg: t.camg, paletteIdx: idx, screenMode: t.screenMode };
   c64Out = null;
   showAmigaPreview();
   ['btnIFF','btnPNG','btnEditor'].forEach(id => { $(id).disabled = false; });
-  setStatus(`${w}×${h} · ${screen.name} · ${pal.length} colours · ${space}${matrix ? ' · ' + dither : ''}`);
+  setStatus(`${w}×${h} · ${t.name} · ${pal.length} colours · ${space}${matrix ? ' · ' + dither : ''}`);
 }
 
 function showAmigaPreview() {
@@ -240,8 +279,9 @@ function convertC64() {
   const bg = +$('bgColor').value;
   const lockBg = $('chkBg').checked;
   const enforceClash = $('chkClash').checked;
-  const allowed = new Array(16).fill(true);
+  const allowed = enabled.slice();
   if (lockBg) allowed[bg] = true;
+  if (!allowed.some(Boolean)) allowed[0] = true;
 
   const { cv, data } = preprocess(CW, CH, true);
   /* loadPNGToPage creates the native 320x200 c/d page from the preprocessed canvas. */
@@ -383,6 +423,7 @@ function fillPaletteSelect() {
     window.MP_PALETTES.forEach((p, i) => sel.add(new Option(i + ' · ' + p.name, String(i))));
     sel.value = '0';
     $('customPal').hidden = true;
+    renderColorChecks(+sel.value);
   }
 }
 function fillBgSelect() {
@@ -391,6 +432,25 @@ function fillBgSelect() {
   window.MP_PALETTES.forEach((p, i) => sel.add(new Option(i + ' · ' + p.name, String(i))));
   sel.value = '0';
 }
+function renderColorChecks(palIndex) {
+  const pal = (window.MP_PALETTES[palIndex] || window.MP_PALETTES[0]).rgb;
+  const box = $('colorChecks');
+  box.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const d = document.createElement('div');
+    d.className = 'sw' + (enabled[i] ? '' : ' off');
+    d.dataset.i = String(i);
+    d.style.background = `rgb(${pal[i][0]},${pal[i][1]},${pal[i][2]})`;
+    d.title = `Colour ${i} — click to toggle`;
+    d.onclick = () => {
+      if (enabled.filter(Boolean).length <= 1 && enabled[i]) return;
+      enabled[i] = !enabled[i];
+      d.classList.toggle('off', !enabled[i]);
+      if (sourceImage) convert();
+    };
+    box.appendChild(d);
+  }
+}
 function applyMode() {
   mode = $('mode').value;
   const isAmiga = mode === 'amiga';
@@ -398,26 +458,46 @@ function applyMode() {
   $('c64Opts').hidden = isAmiga;
   $('btnIFF').hidden = !isAmiga;
   $('btnKLA').hidden = isAmiga;
-  if (!isAmiga && $('fit').value === 'source') $('fit').value = 'cover';
-  $('optionSource').hidden = !isAmiga;
-  $('optionSource').disabled = !isAmiga;
+  if (!isAmiga && !isAmigaFit($('fit').value)) $('fit').value = 'cover';
   fillPaletteSelect();
+  syncCustomSize();
   ['btnIFF','btnKLA','btnPNG','btnEditor'].forEach(id => $(id).disabled = true);
   if (isAmiga) $('preview').width = 320;
   if (sourceImage) convert();
 }
+function isAmigaFit(v) {
+  return v === 'source' || v === 'custom' || !!AD.SCREEN_MODES.find(m => m.name === v) || !!parseWxH(v);
+}
 
 function init() {
+  const fit = $('fit');
   const srcOpt = document.createElement('option');
   srcOpt.id = 'optionSource'; srcOpt.value = 'source'; srcOpt.textContent = 'Source size (Amiga only)';
-  $('fit').appendChild(srcOpt);
+  srcOpt.dataset.amiga = '1';
+  fit.appendChild(srcOpt);
+  /* All 10 SCREEN_MODES as direct target sizes, plus an arbitrary WxH option. */
+  for (const m of AD.SCREEN_MODES) {
+    const o = new Option(m.name, m.name);
+    o.dataset.amiga = '1';
+    fit.add(o);
+  }
+  const customOpt = new Option('Custom WxH…', 'custom');
+  customOpt.dataset.amiga = '1';
+  fit.add(customOpt);
+  $('customSize').value = '320×200';
+
   for (const m of AD.SCREEN_MODES) $('screenMode').add(new Option(m.name, m.name));
+  $('screenMode').add(new Option('Custom WxH…', 'custom'));
   $('screenMode').value = AD.SCREEN_MODES[0].name;
   fillBgSelect();
   applyMode();
 
   $('mode').onchange = applyMode;
-  $('palette').onchange = () => { $('customPal').hidden = !(mode === 'amiga' && $('palette').value === 'custom'); convert(); };
+  $('palette').onchange = () => {
+    $('customPal').hidden = !(mode === 'amiga' && $('palette').value === 'custom');
+    if (mode === 'c64') renderColorChecks(+$('palette').value);
+    convert();
+  };
   $('file').onchange = e => { if (e.target.files[0]) loadImage(e.target.files[0]); e.target.value = ''; };
 
   const binds = ['fit','bright','contrast','sat','blur','thresh','metric','dither','strength',
@@ -428,7 +508,28 @@ function init() {
                            ['blur','blurOut'],['thresh','threshOut'],['strength','strengthOut']]) {
     $(id).addEventListener('input', () => { $(out).textContent = $(id).value; });
   }
+  for (const id of ['fit','screenMode']) $(id).addEventListener('change', syncCustomSize);
   $('customPal').addEventListener('input', convert);
+  $('customSize').addEventListener('input', convert);
+
+  $('btnReset').onclick = () => {
+    enabled.fill(true);
+    [['bright',0],['contrast',0],['sat',0],['blur',0],['thresh',0],['strength',32]].forEach(([id, v]) => { $(id).value = v; });
+    ['brightOut','contrastOut','satOut','blurOut','threshOut'].forEach(id => { $(id).textContent = '0'; });
+    $('strengthOut').textContent = '32';
+    ['chkNorm','chkInvert','chkFlipH','chkFlipV','chkBg'].forEach(id => { $(id).checked = false; });
+    ['chkSmooth','chkClash'].forEach(id => { $(id).checked = true; });
+    $('fit').value = 'cover';
+    $('screenMode').value = AD.SCREEN_MODES[0].name;
+    $('customSize').value = '320×200';
+    $('metric').value = 'oklab';
+    $('dither').value = 'bayer4x4';
+    $('bgColor').value = '0';
+    $('customPal').value = '';
+    syncCustomSize();
+    if (mode === 'c64') renderColorChecks(+$('palette').value);
+    if (sourceImage) convert();
+  };
 
   $('btnIFF').onclick = () => {
     if (!amigaOut) return;
@@ -460,7 +561,7 @@ function init() {
         palette: amigaOut.pal, pal: amigaOut.pal, paletteIdx: pIdx,
         paletteName: amigaOut.paletteIdx,
         nPlanes: amigaOut.nPlanes, camg: amigaOut.camg,
-        screenMode: $('screenMode').value
+        screenMode: amigaOut.screenMode || $('screenMode').value
       }));
       location.href = 'index.html?import=1';
     } else if (c64Out) {

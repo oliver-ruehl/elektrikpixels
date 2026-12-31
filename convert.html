@@ -5,7 +5,42 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="favicon.png">
 <title>ElektrikPixels — Image Converter</title>
-<link rel="stylesheet" href="css/style.css?v=1">
+<link rel="stylesheet" href="css/style.css?v=2">
+<style>
+  html,body{overflow:auto;height:auto;min-height:100%}
+  .conv{min-height:100vh;padding:18px;overflow:auto}
+  .conv header{display:flex;align-items:center;gap:16px;margin-bottom:14px;max-width:1100px}
+  .conv header h1{margin:0;font-size:23px;letter-spacing:.02em;color:#fff}
+  .conv header h1 span{color:var(--cyan)}
+  .conv header .navlink{margin-left:auto;color:var(--cyan);border:1px solid var(--cyan-dim);
+    background:var(--cyan-dim);padding:6px 14px}
+  .conv header .navlink:hover{color:#fff}
+  .conv-grid{display:grid;grid-template-columns:340px 1fr;gap:18px;max-width:1100px;align-items:start}
+  .conv-panel,.conv-preview{background:#252525;border:1px solid var(--line-soft);padding:14px}
+  .conv-panel label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-dim);margin:8px 0}
+  .conv-panel label.chk{flex-direction:row;align-items:center;color:var(--text)}
+  .conv-panel select,.conv-panel input[type=file],.conv-panel textarea,.conv-panel input[type=text]{
+    background:var(--button);color:var(--text);border:1px solid var(--line-soft);border-radius:2px;padding:4px;font:inherit}
+  .conv-panel input[type=range]{accent-color:var(--cyan)}
+  .conv-panel output{color:var(--amber);font-family:var(--mono);font-weight:700}
+  .conv-actions{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+  .conv-actions button{background:var(--button);color:var(--text);border:1px solid var(--line-soft);
+    border-radius:2px;padding:6px 10px;font:inherit;cursor:pointer}
+  .conv-actions button:hover:not(:disabled){background:var(--hover);color:#fff}
+  .conv-actions button:disabled{opacity:.45;cursor:default}
+  .conv-actions .primary{background:var(--cyan-dim);border-color:var(--cyan);color:var(--cyan);font-weight:700}
+  .hint{color:var(--text-dim);font-size:11px;margin:6px 0}
+  .status{color:var(--text-dim);font-size:11px;margin:6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #preview{display:block;max-width:100%;height:auto;border:1px solid var(--line-soft);
+    image-rendering:pixelated;background:#000}
+  #colorChecks{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:6px 0 10px}
+  #colorChecks .sw{border:1px solid #000;height:26px;cursor:pointer;opacity:1;position:relative}
+  #colorChecks .sw.off{opacity:.22}
+  #colorChecks .sw::after{content:attr(data-i);position:absolute;right:2px;bottom:1px;
+    font:9px/1 var(--mono);color:#fff;text-shadow:0 1px 2px #000}
+  #customSize{width:100%;margin-top:4px}
+  @media(max-width:760px){.conv-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div class="conv">
@@ -25,14 +60,14 @@
       <input type="file" id="file" accept="image/*,.iff,.ilbm,.anim">
       <p id="fileName" class="status">No image loaded</p>
 
-      <label>Fit mode
+      <label>Fit mode / target size
         <select id="fit">
           <option value="cover" selected>Cover (fill, crop edges)</option>
           <option value="contain">Contain (letterbox)</option>
           <option value="stretch">Stretch</option>
-          <option value="source">Source size (Amiga only)</option>
         </select>
       </label>
+      <input type="text" id="customSize" hidden placeholder="Custom size WxH (e.g. 160×128)" spellcheck="false">
 
       <label>Brightness <input id="bright" type="range" min="-100" max="100" step="1" value="0"><output id="brightOut">0</output></label>
       <label>Contrast <input id="contrast" type="range" min="-100" max="100" step="1" value="0"><output id="contrastOut">0</output></label>
@@ -79,6 +114,8 @@
         <label>Background colour
           <select id="bgColor"></select>
         </label>
+        <p class="hint">Enabled colours (click to toggle):</p>
+        <div id="colorChecks" class="checks"></div>
       </div>
 
       <div class="conv-actions">
@@ -86,6 +123,7 @@
         <button id="btnKLA" hidden>Save Koala .kla</button>
         <button id="btnPNG">Save PNG</button>
         <button id="btnEditor" class="primary">Open in Editor →</button>
+        <button id="btnReset">Reset</button>
       </div>
     </section>
     <section class="conv-preview">
@@ -94,10 +132,10 @@
     </section>
   </div>
 </div>
-<script src="lib/amiga-data.js?v=1"></script>
-<script src="lib/amiga-engine.js?v=1"></script>
-<script src="lib/c64-data.js?v=1"></script>
-<script src="lib/c64-engine.js?v=1"></script>
-<script src="js/convert.js?v=1"></script>
+<script src="lib/amiga-data.js?v=2"></script>
+<script src="lib/amiga-engine.js?v=2"></script>
+<script src="lib/c64-data.js?v=2"></script>
+<script src="lib/c64-engine.js?v=2"></script>
+<script src="js/convert.js?v=2"></script>
 </body>
 </html>

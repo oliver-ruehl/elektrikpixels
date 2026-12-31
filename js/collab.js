@@ -82,6 +82,8 @@ function sync() {
 }
 function connect(r) {
   disconnect(false);
+  clearInterval(syncTimer);
+  syncTimer = setInterval(sync, 55);
   stopped = false;
   room = r;
   urlWithRoom(room);
@@ -139,6 +141,7 @@ function connect(r) {
 }
 function disconnect(clearUrl) {
   stopped = true;
+  clearInterval(syncTimer); syncTimer = null;
   clearTimeout(reconnectTimer);
   if (ws) { try { ws.close(); } catch (e) {} ws = null; }
   peers.clear(); count = 0; room = ''; lastSent = null;
