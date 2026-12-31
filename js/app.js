@@ -320,7 +320,6 @@ function drawOverlay() {
     octx.fillStyle = '#ffb84d'; octx.font = `${Math.max(9, 11 / zoom)}px monospace`;
     octx.fillText(`${bw}×${bh}`, ax, Math.max(10 / zoom, ay - 3 / zoom));
   }
-  if (window.EPLibreSprite) window.EPLibreSprite.drawOverlay(octx, zoom, aspectX());
   octx.restore();
   if (window.EPCollab) window.EPCollab.drawCursors(octx, zoom * aspectX());
 }
@@ -432,20 +431,17 @@ function refreshUI() {
     b.type = 'button';
     const iconName = ICON_ALIAS[name.toLowerCase()] || name.toLowerCase();
     b.appendChild(window.EPIcons ? window.EPIcons.make(iconName) : document.createTextNode(name[0]));
-    b.className = 'tool' + (activeTool === name.toLowerCase() && !lsToolActive() ? ' active' : '');
+    b.className = 'tool' + (activeTool === name.toLowerCase() ? ' active' : '');
     b.title = `${name} (${key.toUpperCase()})`;
     b.onclick = () => setTool(name.toLowerCase());
     tbox.appendChild(b);
   });
-  if (window.EPLibreSprite) window.EPLibreSprite.addToolButtons();
   refreshPatterns(); refreshSlots(); refreshPalette(); refreshLayers(); render();
 }
 function setTool(name) {
   activeTool = name; cancelPolygon(); cancelCurve(); grabMarquee = null;
-  if (window.EPLibreSprite && window.EPLibreSprite.clearTool) window.EPLibreSprite.clearTool();
   refreshUI();
 }
-function lsToolActive() { return !!(window.EPLibreSprite && window.EPLibreSprite.getTool()); }
 function syncModifiers() {
   engC.altColorOnly = altDown;
   engC.shiftDitherOnly = shiftDown;
@@ -523,7 +519,6 @@ function applyPoint(x, y) {
 }
 $('viewport').addEventListener('contextmenu', e => e.preventDefault());
 $('viewport').addEventListener('pointerdown', e => {
-  if (lsToolActive()) return;
   $('viewport').setPointerCapture(e.pointerId);
   const v = pointerToViewport(e);
   if (e.button === 1 || spaceDown) {
@@ -1235,25 +1230,6 @@ window.addEventListener('keydown', e => {
   if (k === ']') { setFG((fgColor() + 1) % palLen()); return; }
   if (K === 'k' && !e.ctrlKey && !e.metaKey) { clearCurrent(); return; }
   if (K === 'g' && !e.ctrlKey && !e.metaKey) { $('chkGrid').checked = !$('chkGrid').checked; render(); return; }
-  const L = window.EPLibreSprite && window.EPLibreSprite.actions;
-  if (L && (e.ctrlKey || e.metaKey)) {
-    if (K === 'a') { e.preventDefault(); L.lsSelectAll(); return; }
-    if (K === 'd') { e.preventDefault(); L.lsDeselect(); return; }
-    if (K === 'c') { e.preventDefault(); L.lsCopy(); return; }
-    if (K === 'x') { e.preventDefault(); L.lsCut(); return; }
-    if (K === 'v') { e.preventDefault(); L.lsPaste(); return; }
-  }
-  if (L && (e.key === 'Delete' || e.key === 'Backspace') && document.activeElement === document.body) {
-    if (window.EPLibreSprite.getSelection()) { e.preventDefault(); L.lsDelete(); return; }
-  }
-  if (L && !e.ctrlKey && !e.metaKey) {
-    if (K === 'i') { L.lsEyedropper(); return; }
-    if (K === 'e') { L.lsEraser(); return; }
-    if (K === 'm') { L.lsMove(); return; }
-    if (K === 'a') { L.lsSpray(); return; }
-    if (K === 'o' && mode === 'amiga') { L.lsContour(); return; }
-    if (K === 'j') { L.lsSelect(); return; }
-  }
   const toolKeys = mode === 'amiga'
     ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rectangle', c:'circle', e:'ellipse', w:'polygon', b:'brush', t:'text',
         n:'dot', y:'curve', u:'rectangle', o:'ellipse' }
@@ -1317,7 +1293,6 @@ function init() {
   });
   const hostApi = {
       getMode: () => mode,
-      deactivateBuiltinTools: () => document.querySelectorAll('#tools button:not([data-ls-tool])').forEach(b => b.classList.remove('active')),
       getEngine: eng,
       getPalette: paletteRGB,
       renderRGBA: renderRGBAForFrame,
@@ -1342,7 +1317,6 @@ function init() {
     window.EPExtras.init(hostApi);
     refreshTags();
   }
-  if (window.EPLibreSprite) window.EPLibreSprite.init(hostApi);
   refreshSaveList();
   refreshUI();
   fitCanvas();

@@ -30,11 +30,6 @@
         <button type="button" class="menuitem" data-click="btnRedo">Redo <span>Ctrl+Y</span></button>
         <button type="button" class="menuitem" data-click="btnNew">Clear Frame <span>K</span></button>
         <button type="button" class="menuitem" data-click="btnClearBrush">Clear Grabbed Brush</button>
-        <button type="button" class="menuitem" data-ls-action="lsCut">Cut <span>Ctrl+X</span></button>
-        <button type="button" class="menuitem" data-ls-action="lsCopy">Copy <span>Ctrl+C</span></button>
-        <button type="button" class="menuitem" data-ls-action="lsPaste">Paste <span>Ctrl+V</span></button>
-        <button type="button" class="menuitem" data-ls-action="lsDelete">Delete Selection <span>Del</span></button>
-        <button type="button" class="menuitem" data-ls-action="lsSwap">Swap FG / BK <span>X</span></button>
         <button type="button" class="menuitem" data-click="btnFilterInvert">Invert Colours</button>
         <button type="button" class="menuitem" data-click="btnFilterDespeckle">Despeckle</button>
         <button type="button" class="menuitem" data-click="btnFilterBlur">Blur</button>
@@ -44,9 +39,6 @@
     </div>
     <div class="menu"><button type="button" class="menu-trigger">Sprite</button>
       <div class="menu-pop">
-        <button type="button" class="menuitem" data-ls-action="lsFlipH">Flip Horizontal</button>
-        <button type="button" class="menuitem" data-ls-action="lsFlipV">Flip Vertical</button>
-        <button type="button" class="menuitem" data-ls-action="lsRot90">Rotate 90° CW</button>
         <button type="button" class="menuitem" data-click="btnImportSheet">Import Sprite Sheet…</button>
         <button type="button" class="menuitem" data-click="btnRepair">Repair C64 Clashes</button>
         <a class="menuitem" href="convert.html">Image Converter →</a>
@@ -69,9 +61,6 @@
     </div>
     <div class="menu"><button type="button" class="menu-trigger">Select</button>
       <div class="menu-pop">
-        <button type="button" class="menuitem" data-ls-action="lsSelect">Rectangular Marquee <span>J</span></button>
-        <button type="button" class="menuitem" data-ls-action="lsSelectAll">Select All <span>Ctrl+A</span></button>
-        <button type="button" class="menuitem" data-ls-action="lsDeselect">Deselect <span>Ctrl+D</span></button>
         <button type="button" class="menuitem" data-click="btnAddTag">Add Frame Tag</button>
         <button type="button" class="menuitem" data-click="btnDelTag">Remove Frame Tag</button>
       </div>
@@ -254,11 +243,11 @@
   <!-- Row 5: compact playback + status bar -->
   <footer id="statusbar">
     <span class="play-group" role="group" aria-label="Animation playback">
-      <button type="button" class="play-btn" data-click="btnPrev" data-ls-icon="ani_first" title="First frame (ani_first)">|◀</button>
-      <button type="button" class="play-btn" data-click="btnPrev" data-ls-icon="ani_previous" title="Previous frame (ani_previous)">◀</button>
-      <button type="button" class="play-btn" id="btnPlaySmall" data-click="btnPreview" data-ls-icon="ani_play" title="Play preview (ani_play)">▶</button>
-      <button type="button" class="play-btn" data-click="btnNext" data-ls-icon="ani_next" title="Next frame (ani_next)">▶|</button>
-      <button type="button" class="play-btn" data-click="btnAddFrame" data-ls-icon="ani_last" title="Duplicate frame / last (ani_last)">＋</button>
+      <button type="button" class="play-btn" data-click="btnPrev" title="First frame">|◀</button>
+      <button type="button" class="play-btn" data-click="btnPrev" title="Previous frame">◀</button>
+      <button type="button" class="play-btn" id="btnPlaySmall" data-click="btnPreview" title="Play preview">▶</button>
+      <button type="button" class="play-btn" data-click="btnNext" title="Next frame">▶|</button>
+      <button type="button" class="play-btn" data-click="btnAddFrame" title="Duplicate frame">＋</button>
     </span>
     <span class="status" id="status">Ready</span>
     <span class="status-cell" id="cursorPos">0, 0</span>
@@ -295,7 +284,6 @@
 <script src="js/collab.js?v=1"></script>
 <script src="js/extras.js?v=1"></script>
 <script src="js/icons.js?v=5"></script>
-<script src="js/libresprite.js?v=9"></script>
-<script src="js/app.js?v=13"></script>
+<script src="js/app.js?v=14"></script>
 </body>
 </html>
