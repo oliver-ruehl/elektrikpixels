@@ -89,6 +89,7 @@ a.navlink:hover{background:#ffca6b;color:#161108}
 .live-status{margin:6px 0 0;padding:6px 8px;background:var(--cyan-dim);
   border-left:3px solid var(--cyan);border-radius:0 3px 3px 0;
   font-size:11px;color:#b9fbfb;letter-spacing:.03em;font-family:var(--mono)}
+[hidden]{display:none !important}
 .live-status[hidden]{display:none}
 button#btnLive.live-on{background:#185b4a;border-color:var(--ok);color:#d2fff6}
 .hint{font-size:11px;color:var(--muted);margin:6px 0;line-height:1.35}
