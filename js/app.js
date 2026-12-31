@@ -267,6 +267,7 @@ function render() {
   drawOverlay();
   $('zoomLabel').textContent = `Zoom ${zoom.toFixed(1)}×`;
   $('frameLabel').textContent = `${mode === 'amiga' ? 'Frame' : 'Page'} ${frameIndex() + 1} / ${frameCount()}`;
+  $('frameLabelBottom').textContent = String(frameIndex() + 1);
   $('undoInfo').textContent = `Undo: ${eng().undoStack.length} · Redo: ${eng().redoStack.length} · ${canvas.width}×${canvas.height} · ${palLen()} colours`;
   refreshTimeline();
 }
@@ -353,6 +354,8 @@ function refreshPalette() {
   $('fgSwatch').style.background = `rgb(${fc.join(',')})`;
   $('bkSwatch').style.background = `rgb(${bc.join(',')})`;
   $('palEditor').value = '#' + fc.map(v => v.toString(16).padStart(2, '0')).join('');
+  const hex = $('fgHex'); if (hex) hex.textContent = $('palEditor').value.toUpperCase();
+  const idx = $('bgColor'); if (idx) idx.textContent = 'Idx-' + fgColor();
 }
 function refreshUI() {
   $('modeAmiga').classList.toggle('active', mode === 'amiga');
@@ -413,6 +416,11 @@ function setTool(name) {
   refreshUI();
 }
 function lsToolActive() { return !!(window.EPLibreSprite && window.EPLibreSprite.getTool()); }
+function toggleTimeline() {
+  const td = $('timeline-dock'); if (!td) return;
+  td.hidden = !td.hidden;
+  if (!td.hidden && fitMode) fitCanvas(); else render();
+}
 function refreshPatterns() {
   const box = $('patterns'); box.innerHTML = '';
   const pats = mode === 'amiga' ? AD.PATTERNS : CP;
@@ -1043,6 +1051,23 @@ function initUI() {
     toggleTiled: () => { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); },
     fitCanvas, repairClash: () => $('btnRepair').click()
   };
+  const t1 = $('btnTimelineToggle'), t2 = $('btnTimelineBtn');
+  if (t1) t1.onclick = () => { closeMenus(); toggleTimeline(); };
+  if (t2) t2.onclick = toggleTimeline;
+  const menus = Array.from(document.querySelectorAll('#menubar .menu'));
+  const closeMenus = () => menus.forEach(m => m.classList.remove('open'));
+  const openMenu = m => { closeMenus(); m.classList.add('open'); };
+  menus.forEach(m => {
+    const trig = m.querySelector('.menu-trigger');
+    trig.onclick = e => { e.stopPropagation(); openMenu(m); };
+    trig.onpointerenter = () => { if (menus.some(x => x.classList.contains('open'))) openMenu(m); };
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('#menubar .menu')) closeMenus();
+  });
+  document.querySelectorAll('#menubar .menu-pop .menuitem').forEach(el => {
+    el.onclick = () => closeMenus();
+  });
   document.querySelectorAll('#menubar [data-action]').forEach(el => {
     el.onclick = () => { const fn = menuActions[el.dataset.action]; if (fn) fn(); };
   });
@@ -1133,14 +1158,14 @@ window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && K === 's') { e.preventDefault(); $('btnSave').click(); return; }
   shiftDown = e.shiftKey; altDown = e.altKey; ctrlDown = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
-  if (e.key === 'Escape') { cancelCurve(); cancelPolygon(); closePreview(); return; }
+  if (e.key === 'Escape') { document.querySelectorAll('#menubar .menu.open').forEach(m => m.classList.remove('open')); cancelCurve(); cancelPolygon(); closePreview(); return; }
   if (e.key === 'Enter' && polyPts.length >= 3 && mode === 'amiga') {
     engA.polygon(polyPts, engA.fg, $('chkFilled').checked); engA.commit(); polyPts = []; render(); return;
   }
   if (k === 'ArrowRight' || k === 'PageUp') { e.preventDefault(); setFrameIndex(frameIndex() + 1); return; }
   if (k === 'ArrowLeft' || k === 'PageDown') { e.preventDefault(); setFrameIndex(frameIndex() - 1); return; }
   if (e.shiftKey && k === 'T') { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); return; }
-  if (k === 'Tab') { e.preventDefault(); const td = $('timeline-dock'); if (td) td.hidden = !td.hidden; return; }
+  if (k === 'Tab') { e.preventDefault(); toggleTimeline(); return; }
   if (k === 'F3') { e.preventDefault(); $('chkOnion').checked = !$('chkOnion').checked; $('chkOnion').onchange(); return; }
   if (k === 'F7') { e.preventDefault(); openPreview(); return; }
   if (k === 'X' && !e.ctrlKey && !e.metaKey) {
