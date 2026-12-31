@@ -12,20 +12,13 @@ let drag = null;           /* active tool drag state */
 let tool = null;
 
 const TOOLS = [
-  ['eyedropper', '<path d="M11 2l3 3-2 2-1-1-7 7-1 2-2-2 2-1 7-7-1-1z"/><path d="M2 14l3-3"/>',
-    'Eyedropper (I) — LMB foreground, RMB background'],
-  ['eraser', '<path d="M3 11l6-6 4 4-6 6H3z"/><path d="M8 3l5 5-2 2-5-5zM2 14h12"/>',
-    'Eraser (E) — paint with background colour'],
-  ['move', '<path d="M8 1v14M1 8h14M8 1L5 4M8 1l3 3M8 15l-3-3M8 15l3-3M1 8l3-3M1 8l3 3M15 8l-3-3M15 8l-3 3"/>',
-    'Move (M) — drag to shift the whole cel or selection'],
-  ['select', '<path d="M2 2h4M10 2h4M2 2v4M14 2v4M2 10v4M14 10v4M2 14h4M10 14h4" stroke-dasharray="2 1"/>',
-    'Rectangular Marquee (J) — drag to select'],
-  ['magic', '<path d="M8 1v3M8 12v3M1 8h3M12 8h3M3 3l2 2M11 11l2 2M13 3l-2 2M5 11l-2 2"/><rect x="6" y="6" width="4" height="4"/>',
-    'Magic Wand — select contiguous same-colour area'],
-  ['spray', '<circle cx="4" cy="4" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="5" cy="9" r="1"/><circle cx="10" cy="9" r="1"/><circle cx="13" cy="11" r="1"/><circle cx="3" cy="13" r="1"/><circle cx="8" cy="13" r="1"/><circle cx="12" cy="14" r="1"/>',
-    'Spray / Airbrush (A) — scatter pixels'],
-  ['contour', '<path d="M8 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/><path d="M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill="none"/>',
-    'Contour (O) — outline contiguous colour regions']
+  ['eyedropper', 'eyedropper', 'Eyedropper (I) — LMB foreground, RMB background'],
+  ['eraser', 'eraser', 'Eraser (E) — paint with background colour'],
+  ['move', 'move', 'Move (M) — drag to shift the whole cel or selection'],
+  ['select', 'select', 'Rectangular Marquee (J) — drag to select'],
+  ['magic', 'magic', 'Magic Wand — select contiguous same-colour area'],
+  ['spray', 'spray', 'Spray / Airbrush (A) — scatter foreground pixels'],
+  ['contour', 'contour', 'Contour (O) — outline contiguous colour regions']
 ];
 
 function W() { return api.W; }
@@ -65,10 +58,10 @@ function addToolButtons() {
   const box = $('tools');
   if (!box || box.querySelector('[data-ls-tool]')) return;
   box.appendChild(Object.assign(document.createElement('div'), { className: 'tool-sep' }));
-  TOOLS.forEach(([name, svg, title]) => {
+  TOOLS.forEach(([name, icon, title]) => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'tool' + (tool === name ? ' active' : '');
-    b.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${svg}</svg>`;
+    b.appendChild(window.EPIcons ? window.EPIcons.make(icon) : document.createTextNode(name[0]));
     b.title = title;
     b.dataset.lsTool = name;
     b.onclick = () => setTool(name);
@@ -170,8 +163,9 @@ function installPointer() {
     }
     if (tool === 'move') return;
     if (tool === 'eraser' || tool === 'spray') {
-      put(p.x, p.y, api.getBK());
-      if (tool === 'spray') sprayAt(p.x, p.y, api.getBK());
+      const c = tool === 'spray' ? api.getFG() : api.getBK();
+      put(p.x, p.y, c);
+      if (tool === 'spray') sprayAt(p.x, p.y, c);
       api.render(); return;
     }
     if (tool === 'contour') {
@@ -203,7 +197,7 @@ function installPointer() {
       put(p.x, p.y, api.getBK()); api.render(); return;
     }
     if (drag.tool === 'spray') {
-      sprayAt(p.x, p.y, api.getBK()); api.render(); return;
+      sprayAt(p.x, p.y, api.getFG()); api.render(); return;
     }
   }, true);
 

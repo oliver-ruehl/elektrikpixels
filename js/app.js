@@ -391,30 +391,14 @@ function refreshUI() {
     : [['Pixel','p'],['Line','l'],['Rect','r'],['Circle','e'],['Fill','f'],['Grab','g']];
   if (!tools.some(t => t[0].toLowerCase() === activeTool)) activeTool = tools[0][0].toLowerCase();
   const tbox = $('tools'); tbox.innerHTML = '';
-  const ICONS = {
-    dot:'<rect x="7" y="7" width="2" height="2"/>',
-    draw:'<path d="M3 13l2-5 7-7 1 1-7 7-5 2zM11 2l3 3"/>',
-    pixel:'<rect x="7" y="7" width="2" height="2"/>',
-    line:'<path d="M2 14L14 2M2 12h2M12 14h2"/>',
-    curve:'<path d="M2 13Q7 2 14 13"/>',
-    fill:'<path d="M4 7l5-5 5 5-5 5-5-5zM3 12l2 2M6 13l2 2M9 13l2 2"/>',
-    rectangle:'<rect x="2" y="4" width="12" height="8" fill="none"/>',
-    rect:'<rect x="2" y="4" width="12" height="8" fill="none"/>',
-    circle:'<ellipse cx="8" cy="8" rx="6" ry="6" fill="none"/>',
-    ellipse:'<ellipse cx="8" cy="8" rx="7" ry="4" fill="none"/>',
-    polygon:'<path d="M8 2l6 4-2 8H4L2 6z" fill="none"/>',
-    poly:'<path d="M8 2l6 4-2 8H4L2 6z" fill="none"/>',
-    'grab brush':'<rect x="3" y="3" width="7" height="7" fill="none"/><rect x="7" y="7" width="6" height="6" fill="none"/>',
-    brush:'<rect x="3" y="3" width="7" height="7" fill="none"/><rect x="7" y="7" width="6" height="6" fill="none"/>',
-    grab:'<rect x="3" y="3" width="7" height="7" fill="none"/><rect x="7" y="7" width="6" height="6" fill="none"/>',
-    text:'<path d="M3 3h10M8 3v10M6 13h4"/>'
-  };
+  const ICON_ALIAS = { pixel:'dot', rect:'rectangle', grab:'brush' };
   tools.forEach(([name, key], idx) => {
     if (idx > 0 && (name === 'Line' || name === 'Fill' || name === 'Grab' || name === 'Grab Brush' || name === 'Curve'))
       tbox.appendChild(Object.assign(document.createElement('div'), { className: 'tool-sep' }));
     const b = document.createElement('button');
     b.type = 'button';
-    b.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[name.toLowerCase()] || ''}</svg>`;
+    const iconName = ICON_ALIAS[name.toLowerCase()] || name.toLowerCase();
+    b.appendChild(window.EPIcons ? window.EPIcons.make(iconName) : document.createTextNode(name[0]));
     b.className = 'tool' + (activeTool === name.toLowerCase() && !lsToolActive() ? ' active' : '');
     b.title = `${name} (${key.toUpperCase()})`;
     b.onclick = () => setTool(name.toLowerCase());
