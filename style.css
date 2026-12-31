@@ -345,6 +345,72 @@ a.navlink:hover{background:#ffca6b;color:#161108}
   #workspace{min-height:520px}
   .doctab-link{display:none}
 }
+/* ---------- Comfortable larger UI scale (buttons, swatches, fonts, bars) ---------- */
+:root{
+  --menubar-h:26px;
+  --tabs-h:30px;
+  --context-h:44px;
+  --colorbar-w:164px;
+  --toolbar-w:58px;
+  --statusbar-h:26px;
+  --timeline-h:190px;
+}
+html,body{font-size:13px}
+#menubar .menu>summary{font-size:13px;padding:0 11px}
+.menu-pop{min-width:240px}
+.menu-pop .menuitem{font-size:12px;padding:5px 10px}
+.menu-pop .menuitem span{font-size:11px}
+.menu-pop .menuitem select{font-size:11px;padding:2px 4px}
+.menu-note{font-size:11px;padding:7px 10px}
+#doctabs .tab{font-size:12px;padding:0 12px}
+.colorbar-head{font-size:11px;padding:4px 2px 6px}
+#palette,.palette{grid-template-columns:repeat(8,1fr);gap:2px;margin-bottom:8px}
+#palette .swatch,.palette .swatch{height:18px}
+.swatch{width:18px;height:18px}
+.fgbk-row{margin:6px 0 9px}
+.fgbox{width:26px;height:26px}
+#colorbar summary{font-size:11px;padding:5px 0}
+#colorbar summary::before{font-size:11px}
+button,select,input,textarea{font-size:12px}
+button,select{padding:4px 7px}
+input[type=color]{height:22px}
+input[type=number]{width:52px}
+.btn-row button{font-size:11px;padding:4px 3px}
+.row,.btn-row,.palrow{gap:5px;margin:5px 0}
+.row select,.palrow select,.sliderrow select{font-size:11px;padding:3px 4px}
+.row input[type=text]{font-size:11px;padding:3px 5px}
+.sliderrow{font-size:11px;margin:6px 0}
+.sliderrow label{width:52px}
+.sliderrow output{font-size:12px}
+.opts{gap:4px;margin:6px 0}
+.opts label{font-size:11px;gap:6px}
+#saveList,#tagList{font-size:11px}
+#btnDeleteSave{font-size:11px;padding:4px 6px}
+#contextbar{gap:10px;padding:0 10px;font-size:12px}
+#contextbar label{font-size:12px}
+.ctx-field,.ctx-chk{font-size:12px;gap:5px}
+.ctx-field select,.ctx-sep,#onionStyle{font-size:12px;height:24px;padding:2px 5px}
+.ctx-field input[type=range],#onionPrev,#onionNext{width:76px;height:18px}
+#contextbar select,#contextbar input[type=number]{font-size:12px;padding:3px 5px;height:24px}
+#contextbar input[type=range]{width:76px;height:18px}
+.ctx-sep{height:20px}
+.ctx-cap{font-size:11px}
+#contextbar output{min-width:22px;font-size:12px}
+#tools{padding:0 5px;gap:2px}
+#tools button{width:46px;height:36px;font-size:18px}
+#tools .tool-sep{margin:5px 3px}
+.toolbar-mode{width:40px;height:22px;font-size:11px}
+#layers-col{width:140px;min-width:140px}
+#layers .layer{font-size:11px;padding:4px 5px;gap:5px}
+#layers .layer button{font-size:11px;padding:2px 5px}
+#timeline .thumb{width:60px;height:38px}
+#timeline .thumb::after{font-size:10px}
+#timeline-controls button{font-size:11px;padding:4px 7px}
+#statusbar{font-size:11px;gap:12px;padding:0 10px}
+.status-cell{padding-left:10px}
+#cursorPos{min-width:68px}
+.full-btn{font-size:11px;padding:5px}
+
 @media(max-width:620px){
   #workspace{flex-direction:column}
   #toolbar{width:100%;min-width:0;height:auto;border-left:0;border-bottom:1px solid var(--line);
