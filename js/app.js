@@ -103,7 +103,7 @@ function renderRGBAForFrame(fi) {
   return C.renderRGBA(pg, engC.palette, engC.colorClashView, engC.ditherTransparency);
 }
 /* Normalized drawing entry points for both engines */
-let editLayer = null, editBefore = null;
+let editLayer = null, editBefore = null, editEngineBase = null, editEngineD = null;
 const layerUndo = [], layerRedo = [];
 function beginEdit() {
   const l = activeOverlayLayer();
@@ -111,18 +111,26 @@ function beginEdit() {
     editLayer = l;
     editBefore = new Uint8Array(l.pix);
     if (mode === 'amiga') {
-      engA.begin();
+      editEngineBase = new Uint8Array(engA.current.pix);
       engA.current.pix.set(l.pix);
+      engA.begin();   /* snapshot the layer's old pixels, not the base frame */
     } else {
-      engC.begin();
+      editEngineBase = new Uint8Array(engC.current.c);
+      editEngineD = new Uint8Array(engC.current.d);
       for (let i = 0; i < csize(); i++) engC.current.c[i] = l.pix[i] | ((engC.bk & 15) << 4);
       engC.current.d.fill(0);
+      engC.begin();
     }
   } else eng().begin();
 }
 function restoreEngineAfterLayer() {
-  if (mode === 'amiga') { if (engA.before) engA.current.pix.set(engA.before.pix); engA.before = null; }
-  else engC.restoreSnapshot();
+  if (mode === 'amiga') {
+    engA.current.pix.set(editEngineBase); engA.before = null;
+  } else {
+    engC.current.c.set(editEngineBase); engC.current.d.set(editEngineD);
+    engC.beforeSnapshot = null;
+  }
+  editEngineBase = null; editEngineD = null;
 }
 function commitEdit() {
   if (!editLayer) { eng().commit(); return; }
@@ -362,8 +370,18 @@ function tilePoints(x, y) {
 function render() {
   syncCanvasSize();
   const CW = cw(), CH = ch(), CS = CW * CH;
-  const rgba = renderRGBAForFrame(frameIndex());
-  const onionOn = $('chkOnion') && $('chkOnion').checked;
+  const bgVisible = !layers[0] || layers[0].visible;
+  let rgba;
+  if (editLayer && editEngineBase) {
+    const pal = paletteRGB();
+    rgba = new Uint8ClampedArray(CS * 4);
+    for (let i = 0; i < CS; i++) {
+      const idx = mode === 'amiga' ? editEngineBase[i] : (editEngineBase[i] & 15);
+      const c = pal[idx % pal.length] || [0,0,0];
+      rgba[i*4] = c[0]; rgba[i*4+1] = c[1]; rgba[i*4+2] = c[2]; rgba[i*4+3] = 255;
+    }
+  } else rgba = bgVisible ? renderRGBAForFrame(frameIndex()) : new Uint8ClampedArray(CS * 4);
+  const onionOn = !editLayer && bgVisible && $('chkOnion') && $('chkOnion').checked;
   if (onionOn && (onionPrev > 0 || onionNext > 0)) {
     const layersOnion = [];
     for (let d = onionPrev; d >= 1; d--) {
@@ -400,10 +418,12 @@ function render() {
   /* Composite visible overlay layers */
   const pal = paletteRGB();
   for (const l of layers) {
-    if (!l.visible || !l.used || l === layers[0] || l === editLayer) continue;
+    if (!l.visible || l === layers[0]) continue;
+    const live = (l === editLayer);
+    if (!live && !l.used) continue;
     const img = ctx.getImageData(0, 0, CW, CH);
     for (let i = 0; i < CS; i++) {
-      const idx = l.pix[i];
+      const idx = live ? (mode === 'amiga' ? engA.current.pix[i] : (engC.current.c[i] & 15)) : l.pix[i];
       if (!idx) continue;
       const rgb = pal[idx % pal.length] || [255, 255, 255];
       img.data[i*4] = rgb[0]; img.data[i*4+1] = rgb[1]; img.data[i*4+2] = rgb[2]; img.data[i*4+3] = 255;
@@ -691,7 +711,9 @@ $('viewport').addEventListener('pointerdown', e => {
   rightBtn = e.button === 2;
   syncModifiers();
   const curLayer = layers[activeLayer];
-  if (curLayer && curLayer.locked && activeLayer > 0) { toast('Layer locked — unlock to draw'); return; }
+  if (curLayer && (curLayer.locked || !curLayer.visible)) {
+    toast(curLayer.locked ? 'Layer locked — unlock to draw' : 'Layer hidden — show it to draw'); return;
+  }
   const p = screenToCanvas(v.x, v.y);
   if (!p.inside) return;
   if (altDown && mode === 'amiga') { /* eyedropper */ setFG(engA.current.pix[p.y * W + p.x]); return; }
