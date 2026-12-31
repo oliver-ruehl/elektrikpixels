@@ -22,5 +22,7 @@ function part(name){
   img.style.imageRendering='pixelated';
   return img;
 }
+DATA.dot='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAALklEQVR4nGP8//8/AyWAiSLdowaAAQsDDmD/8CFK9ByUl2ccprHAOJoSGQY+FgCdbgoblmAaVwAAAABJRU5ErkJggg==';
+DATA.text='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAQ0lEQVR4nGP8//8/AyWAiSLd1DCABZlj//AhUf45KC/PiNUAbAoIWcDEMKjCAJ+TcXmLBZsgIU2DKwyYBtwAxqGfmQCjsxMhFY0WsQAAAABJRU5ErkJggg==';
 window.EPIcons={make,data:DATA,names:Object.keys(DATA),parts:PARTS,partSizes:PART_SIZES,partNames:Object.keys(PARTS),part,partURL};
 })();

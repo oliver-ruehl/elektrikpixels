@@ -115,13 +115,15 @@ function drawRect(x0, y0, x1, y1, right, filled) {
   if (mode === 'amiga') engA.rect(x0, y0, x1, y1, right ? engA.bk : engA.fg, filled);
   else engC.rect(x0, y0, x1, y1, right, filled);
 }
-function drawCircle(cx, cy, x1, y1, right, filled) {
+function drawCircle(x0, y0, x1, y1, right, filled) {
+  /* Bounding-box semantics (LibreSprite/Aseprite): drag corner to corner */
+  const cx = Math.round((x0 + x1) / 2), cy = Math.round((y0 + y1) / 2);
+  const rx = Math.abs(x1 - x0), ry = Math.abs(y1 - y0);
   if (mode === 'amiga') {
-    const r = Math.round(Math.hypot(x1 - cx, y1 - cy));
-    engA.circle(cx, cy, r, right ? engA.bk : engA.fg, filled);
+    if (activeTool === 'ellipse') engA.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), right ? engA.bk : engA.fg, filled);
+    else engA.circle(cx, cy, Math.round(Math.hypot(rx, ry) / 2), right ? engA.bk : engA.fg, filled);
   } else {
-    const r = Math.round(Math.hypot(x1 - cx, y1 - cy));
-    engC.circle(cx, cy, r, right, filled);
+    engC.circle(cx, cy, Math.round(Math.hypot(rx, ry) / 2), right, filled);
   }
 }
 function fillAt(x, y, right) {
@@ -415,13 +417,13 @@ function refreshUI() {
   /* tools */
   const tools = mode === 'amiga'
     ? [['Dot','s'],['Draw','d'],['Line','v'],['Curve','q'],['Fill','f'],['Rectangle','r'],['Circle','c'],['Ellipse','e'],['Polygon','w'],['Grab Brush','b'],['Text','t']]
-    : [['Pixel','p'],['Line','l'],['Rect','r'],['Circle','e'],['Fill','f'],['Grab','g']];
+    : [['Pixel','p'],['Line','l'],['Rectangle','r'],['Circle','e'],['Fill','f'],['Grab','g']];
   if (!tools.some(t => t[0].toLowerCase() === activeTool)) activeTool = tools[0][0].toLowerCase();
   const tbox = $('tools'); tbox.innerHTML = '';
   const ICON_ALIAS = {
-    dot:'pencil', draw:'pencil', pixel:'pencil', line:'line', curve:'curve', fill:'paint_bucket',
-    rectangle:'rectangle', rect:'rectangle', circle:'ellipse', ellipse:'ellipse',
-    polygon:'polygon', poly:'polygon', 'grab brush':'hand', brush:'hand', grab:'hand', text:'pencil'
+    dot:'dot', draw:'pencil', pixel:'dot', line:'line', curve:'curve', fill:'paint_bucket',
+    rectangle:'rectangle', rect:'rectangle', circle:'ellipse', ellipse:'filled_ellipse',
+    polygon:'polygon', poly:'polygon', 'grab brush':'hand', brush:'hand', grab:'hand', text:'text'
   };
   tools.forEach(([name, key], idx) => {
     if (idx > 0 && (name === 'Line' || name === 'Fill' || name === 'Grab' || name === 'Grab Brush' || name === 'Curve'))
@@ -543,7 +545,7 @@ $('viewport').addEventListener('pointerdown', e => {
     if (tileMode) for (const [tx, ty] of tilePoints(p.x, p.y)) fillAt(tx, ty, rightBtn);
     else fillAt(p.x, p.y, rightBtn);
     dragActive = false;
-  } else if (activeTool === 'rect' || activeTool === 'circle') {
+  } else if (activeTool === 'rectangle' || activeTool === 'circle' || activeTool === 'ellipse') {
     dragActive = true;
   } else if (activeTool === 'curve' && mode === 'amiga') {
     if (!curvePts.length) { curvePts = [[p.x, p.y]]; toast('Curve: click end point'); }
@@ -553,7 +555,7 @@ $('viewport').addEventListener('pointerdown', e => {
       engA.quadCurve(curvePts[0], curveCtrl || [(curvePts[0][0]+curvePts[1][0])/2,(curvePts[0][1]+curvePts[1][1])/2], curvePts[1], col, 1);
       engA.commit(); curvePts = []; curveCtrl = null;
     }
-  } else if (activeTool === 'poly' && mode === 'amiga') {
+  } else if (activeTool === 'polygon' && mode === 'amiga') {
     if (!polyPts.length) { engA.begin(); polyPts = [[p.x, p.y]]; }
     else polyPts.push([p.x, p.y]);
   } else if (activeTool === 'brush' || activeTool === 'grab') {
@@ -591,7 +593,7 @@ $('viewport').addEventListener('pointermove', e => {
     engA.quadCurve(p0, curveCtrl, p2, col, 1);
     render(); return;
   }
-  if (activeTool === 'poly' && polyPts.length && mode === 'amiga') {
+  if (activeTool === 'polygon' && polyPts.length && mode === 'amiga') {
     const col = rightBtn ? engA.bk : engA.fg;
     engA.current.pix.set(engA.before.pix);
     engA.polygon(polyPts.concat([[p.x, p.y]]), col, filled);
@@ -613,22 +615,22 @@ $('viewport').addEventListener('pointermove', e => {
     } else drawLine(anchorX, anchorY, x, y, rightBtn);
     dragX1 = x; dragY1 = y; render(); return;
   }
-  if (dragActive && ['rect','circle'].includes(activeTool)) {
+  if (dragActive && ['rectangle','circle','ellipse'].includes(activeTool)) {
     if (mode === 'amiga' && engA.before) { engA.current.pix.set(engA.before.pix); }
     else if (mode === 'c64') engC.restoreSnapshot();
     let x1 = p.x, y1 = p.y;
     if (shiftDown) {
-      if (activeTool === 'rect') { const s = Math.max(Math.abs(x1 - dragX0), Math.abs(y1 - dragY0)); x1 = dragX0 + Math.sign(x1 - dragX0 || 1) * s; y1 = dragY0 + Math.sign(y1 - dragY0 || 1) * s; }
-      else { const r = Math.round(Math.hypot(x1 - dragX0, y1 - dragY0)); x1 = dragX0 + r; y1 = dragY0; }
+      if (activeTool === 'rectangle') { const s = Math.max(Math.abs(x1 - dragX0), Math.abs(y1 - dragY0)); x1 = dragX0 + Math.sign(x1 - dragX0 || 1) * s; y1 = dragY0 + Math.sign(y1 - dragY0 || 1) * s; }
+      else { const s = Math.max(Math.abs(x1 - dragX0), Math.abs(y1 - dragY0)); x1 = dragX0 + Math.sign(x1 - dragX0 || 1) * s; y1 = dragY0 + Math.sign(y1 - dragY0 || 1) * s; }
     }
     if (tileMode) {
       for (const [dx, dy] of TILE_OFFSETS) {
         const ax = dragX0 + dx, ay = dragY0 + dy, bx = x1 + dx, by = y1 + dy;
-        if (activeTool === 'rect') drawRect(ax, ay, bx, by, rightBtn, filled);
+        if (activeTool === 'rectangle') drawRect(ax, ay, bx, by, rightBtn, filled);
         else drawCircle(ax, ay, bx, by, rightBtn, filled);
       }
     } else {
-      if (activeTool === 'rect') drawRect(dragX0, dragY0, x1, y1, rightBtn, filled);
+      if (activeTool === 'rectangle') drawRect(dragX0, dragY0, x1, y1, rightBtn, filled);
       else drawCircle(dragX0, dragY0, x1, y1, rightBtn, filled);
     }
     render();
@@ -652,7 +654,7 @@ $('viewport').addEventListener('pointerup', e => {
       }
       grabMarquee = null;
     }
-  } else if (activeTool === 'poly' && polyPts.length >= 3 && mode === 'amiga') {
+  } else if (activeTool === 'polygon' && polyPts.length >= 3 && mode === 'amiga') {
     engA.polygon(polyPts, rightBtn ? engA.bk : engA.fg, $('chkFilled').checked || shiftDown);
     polyPts = [];
   } else {

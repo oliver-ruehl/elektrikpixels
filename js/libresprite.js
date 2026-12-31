@@ -15,8 +15,8 @@ const TOOLS = [
   ['eyedropper', 'eyedropper', 'Eyedropper (I) — LMB foreground, RMB background'],
   ['eraser', 'eraser', 'Eraser (E) — paint with background colour'],
   ['move', 'move', 'Move (M) — drag to shift the whole cel or selection'],
-  ['select', 'select', 'Rectangular Marquee (J) — drag to select'],
-  ['magic', 'magic', 'Magic Wand — select contiguous same-colour area'],
+  ['select', 'rectangular_marquee', 'Rectangular Marquee (J) — drag to select'],
+  ['magic', 'magic_wand', 'Magic Wand — select contiguous same-colour area'],
   ['spray', 'spray', 'Spray / Airbrush (A) — scatter foreground pixels'],
   ['contour', 'lasso', 'Contour (O) — outline contiguous colour regions']
 ];
