@@ -19,6 +19,7 @@ let zoom = 3, camX = 0, camY = 0, fitMode = true;
 let drawing = false, rightBtn = false, panning = false, spaceDown = false;
 let shiftDown = false, altDown = false, ctrlDown = false;
 let dragX0 = 0, dragY0 = 0, dragX1 = 0, dragY1 = 0, dragActive = false;
+let lastDrawX = 0, lastDrawY = 0;
 let anchorX = 0, anchorY = 0;
 let polyPts = [], curvePts = [], curveCtrl = null, grabMarquee = null;
 let activeTool = 'draw';
@@ -529,7 +530,7 @@ $('viewport').addEventListener('pointerdown', e => {
   const p = screenToCanvas(v.x, v.y);
   if (!p.inside) return;
   if (altDown && mode === 'amiga') { /* eyedropper */ setFG(engA.current.pix[p.y * W + p.x]); return; }
-  drawing = true; dragX0 = dragX1 = p.x; dragY0 = dragY1 = p.y;
+  drawing = true; dragX0 = dragX1 = lastDrawX = p.x; dragY0 = dragY1 = lastDrawY = p.y;
   anchorX = p.x; anchorY = p.y;
   const filled = $('chkFilled').checked || shiftDown;
   beginEdit();
@@ -602,7 +603,7 @@ $('viewport').addEventListener('pointermove', e => {
     let x = p.x, y = p.y;
     const straight = activeTool === 'line' || (shiftDown && eng().before);
     if (shiftDown && eng().before) [x, y] = snapStraight(anchorX, anchorY, x, y);
-    const fromX = straight ? anchorX : dragX0, fromY = straight ? anchorY : dragY0;
+    const fromX = straight ? anchorX : lastDrawX, fromY = straight ? anchorY : lastDrawY;
     if (straight) {
       if (mode === 'amiga' && engA.before) engA.current.pix.set(engA.before.pix);
       else if (mode === 'c64') engC.restoreSnapshot();
@@ -612,7 +613,8 @@ $('viewport').addEventListener('pointermove', e => {
         drawLine(wrapXY(fromX + dx, fromY + dy)[0], wrapXY(fromX + dx, fromY + dy)[1],
                  wrapXY(x + dx, y + dy)[0], wrapXY(x + dx, y + dy)[1], rightBtn);
     } else drawLine(fromX, fromY, x, y, rightBtn);
-    dragX0 = fromX; dragY0 = fromY; dragX1 = x; dragY1 = y; render(); return;
+    lastDrawX = x; lastDrawY = y;
+    dragX1 = x; dragY1 = y; render(); return;
   }
   if (dragActive && ['rectangle','circle','ellipse'].includes(activeTool)) {
     if (mode === 'amiga' && engA.before) { engA.current.pix.set(engA.before.pix); }
