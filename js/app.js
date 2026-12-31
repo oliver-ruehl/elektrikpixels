@@ -122,9 +122,17 @@ function drawCircle(x0, y0, x1, y1, right, filled) {
   const rx = Math.abs(x1 - x0), ry = Math.abs(y1 - y0);
   if (mode === 'amiga') {
     if (activeTool === 'ellipse') engA.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), right ? engA.bk : engA.fg, filled);
-    else engA.circle(cx, cy, Math.round(Math.hypot(rx, ry) / 2), right ? engA.bk : engA.fg, filled);
+    else engA.circle(cx, cy, Math.max(1, Math.round(Math.max(rx, ry) / 2)), right ? engA.bk : engA.fg, filled);
   } else {
-    engC.circle(cx, cy, Math.round(Math.hypot(rx, ry) / 2), right, filled);
+    const crx = activeTool === 'ellipse' ? Math.max(1, rx) : Math.max(1, Math.round(Math.max(rx, ry) / 2));
+    const cry = activeTool === 'ellipse' ? Math.max(1, ry) : crx;
+    /* Crisp 1px analytic outline (C64 engine's built-in circle is 2-3px thick) */
+    const y0 = cy - cry, y1 = cy + cry, x0 = cx - crx, x1 = cx + crx;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const d = ((x - cx) / crx) ** 2 + ((y - cy) / cry) ** 2;
+      if (filled ? d <= 1 : Math.abs(Math.sqrt(d) - 1) <= 0.5 / Math.min(crx, cry))
+        engC.applyPixel(x, y, right, tileDitherOn(x, y));
+    }
   }
 }
 /* 5x7 pixel font for the Text tool (no external font dependency) */
@@ -561,12 +569,17 @@ function redrawPolyPreview(col, cursor) {
   if (!engA.before || polyPts.length < 1) return;
   engA.current.pix.set(engA.before.pix);
   const pts = cursor ? polyPts.concat([cursor]) : polyPts;
+  if (polyPts.length >= 3 && ($('chkFilled').checked || shiftDown))
+    engA.polygon(polyPts, col, true);
   for (let i = 0; i + 1 < pts.length; i++)
     engA.putLine(pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1], col);
   if (pts.length === 1) engA.put(pts[0][0], pts[0][1], col);
+  /* Mark placed vertices so the shape is easy to follow */
+  for (const [vx, vy] of polyPts) engA.put(vx, vy, col);
 }
 function finishPoly() {
   if (polyPts.length < 3 || mode !== 'amiga') return;
+  if (engA.before) engA.current.pix.set(engA.before.pix);
   engA.polygon(polyPts, rightBtn ? engA.bk : engA.fg, $('chkFilled').checked || shiftDown);
   engA.commit(); polyPts = [];
   toast('Polygon done'); render();
