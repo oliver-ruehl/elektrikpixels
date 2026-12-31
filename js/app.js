@@ -103,8 +103,47 @@ function renderRGBAForFrame(fi) {
   return C.renderRGBA(pg, engC.palette, engC.colorClashView, engC.ditherTransparency);
 }
 /* Normalized drawing entry points for both engines */
-function beginEdit() { eng().begin(); }
-function commitEdit() { eng().commit(); }
+let editLayer = null, editBefore = null;
+const layerUndo = [], layerRedo = [];
+function beginEdit() {
+  const l = activeOverlayLayer();
+  if (l) {
+    editLayer = l;
+    editBefore = new Uint8Array(l.pix);
+    if (mode === 'amiga') {
+      engA.begin();
+      engA.current.pix.set(l.pix);
+    } else {
+      engC.begin();
+      for (let i = 0; i < csize(); i++) engC.current.c[i] = l.pix[i] | ((engC.bk & 15) << 4);
+      engC.current.d.fill(0);
+    }
+  } else eng().begin();
+}
+function restoreEngineAfterLayer() {
+  if (mode === 'amiga') { if (engA.before) engA.current.pix.set(engA.before.pix); engA.before = null; }
+  else engC.restoreSnapshot();
+}
+function commitEdit() {
+  if (!editLayer) { eng().commit(); return; }
+  const l = editLayer, before = editBefore;
+  let after;
+  if (mode === 'amiga') after = new Uint8Array(engA.current.pix.subarray(0, csize()));
+  else {
+    after = new Uint8Array(csize());
+    for (let i = 0; i < csize(); i++) after[i] = engC.current.c[i] & 15;
+  }
+  restoreEngineAfterLayer();
+  editLayer = null; editBefore = null;
+  let changed = false;
+  for (let i = 0; i < after.length; i++) if (after[i] !== before[i]) { changed = true; break; }
+  if (changed) {
+    layerUndo.push({ layer: l, before, after });
+    if (layerUndo.length > 64) layerUndo.shift();
+    layerRedo.length = 0;
+    l.pix.set(after); l.used = true;
+  }
+}
 function putPixel(x, y, right) {
   if (mode === 'amiga') engA.put(x, y, right ? engA.bk : engA.fg);
   else engC.applyPixel(x, y, right, tileDitherOn(x, y));
@@ -206,9 +245,21 @@ function fillAt(x, y, right) {
   else engC.floodFill(x, y, right);
 }
 function doUndo() {
+  if (layerUndo.length) {
+    const e = layerUndo.pop();
+    e.layer.pix.set(e.before);
+    layerRedo.push(e);
+    toast('Undo layer'); render(); refreshUI(); return;
+  }
   if (eng().undo()) { toast('Undo'); render(); refreshUI(); }
 }
 function doRedo() {
+  if (layerRedo.length) {
+    const e = layerRedo.pop();
+    e.layer.pix.set(e.after); e.layer.used = true;
+    layerUndo.push(e);
+    toast('Redo layer'); render(); refreshUI(); return;
+  }
   if (eng().redo()) { toast('Redo'); render(); refreshUI(); }
 }
 function clearCurrent() {
@@ -268,7 +319,7 @@ function restoreBefore() {
 function newLayer(name) {
   return { name: name || ('Layer ' + (layers.length + 1)), visible: true, locked: false, pix: new Uint8Array(csize()), used: false };
 }
-function resetLayers() { layers = [newLayer('Background')]; activeLayer = 0; refreshLayers(); }
+function resetLayers() { layers = [newLayer('Background')]; activeLayer = 0; layerUndo.length = 0; layerRedo.length = 0; editLayer = null; refreshLayers(); }
 function activeOverlayLayer() {
   const l = layers[activeLayer];
   return (l && l.visible && !l.locked && activeLayer > 0) ? l : null;
@@ -349,7 +400,7 @@ function render() {
   /* Composite visible overlay layers */
   const pal = paletteRGB();
   for (const l of layers) {
-    if (!l.visible || !l.used || l === layers[0]) continue;
+    if (!l.visible || !l.used || l === layers[0] || l === editLayer) continue;
     const img = ctx.getImageData(0, 0, CW, CH);
     for (let i = 0; i < CS; i++) {
       const idx = l.pix[i];
@@ -369,7 +420,7 @@ function render() {
   $('zoomLabel').textContent = `Zoom ${zoom.toFixed(1)}×`;
   $('frameLabel').textContent = `${mode === 'amiga' ? 'Frame' : 'Page'} ${frameIndex() + 1} / ${frameCount()}`;
   $('frameLabelBottom').textContent = String(frameIndex() + 1);
-  $('undoInfo').textContent = `Undo: ${eng().undoStack.length} · Redo: ${eng().redoStack.length} · ${canvas.width}×${canvas.height} · ${palLen()} colours`;
+  $('undoInfo').textContent = `Undo: ${eng().undoStack.length + layerUndo.length} · Redo: ${eng().redoStack.length + layerRedo.length} · ${canvas.width}×${canvas.height} · ${palLen()} colours`;
   refreshTimeline();
 }
 function ensureOverlay() {
@@ -639,6 +690,8 @@ $('viewport').addEventListener('pointerdown', e => {
   }
   rightBtn = e.button === 2;
   syncModifiers();
+  const curLayer = layers[activeLayer];
+  if (curLayer && curLayer.locked && activeLayer > 0) { toast('Layer locked — unlock to draw'); return; }
   const p = screenToCanvas(v.x, v.y);
   if (!p.inside) return;
   if (altDown && mode === 'amiga') { /* eyedropper */ setFG(engA.current.pix[p.y * W + p.x]); return; }
