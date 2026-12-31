@@ -539,7 +539,7 @@ $('viewport').addEventListener('pointerdown', e => {
   const filled = $('chkFilled').checked || shiftDown;
   beginEdit();
   if (activeTool === 'draw' || activeTool === 'pixel' || activeTool === 'dot' || activeTool === 'line') {
-    dragActive = true;
+    dragActive = activeTool !== 'dot' && activeTool !== 'pixel';
     applyPoint(p.x, p.y);
   } else if (activeTool === 'fill' || activeTool === 'flood') {
     if (tileMode) for (const [tx, ty] of tilePoints(p.x, p.y)) fillAt(tx, ty, rightBtn);
@@ -603,17 +603,21 @@ $('viewport').addEventListener('pointermove', e => {
     if (grabMarquee) { grabMarquee.x1 = p.x; grabMarquee.y1 = p.y; render(); }
     return;
   }
-  if (dragActive && ['draw','pixel','dot','line'].includes(activeTool)) {
+  if (dragActive && ['draw','line'].includes(activeTool)) {
     let x = p.x, y = p.y;
+    const straight = activeTool === 'line' || (shiftDown && eng().before);
     if (shiftDown && eng().before) [x, y] = snapStraight(anchorX, anchorY, x, y);
-    if (mode === 'amiga' && engA.before) engA.current.pix.set(engA.before.pix);
-    else if (mode === 'c64') engC.restoreSnapshot();
+    const fromX = straight ? anchorX : dragX0, fromY = straight ? anchorY : dragY0;
+    if (straight) {
+      if (mode === 'amiga' && engA.before) engA.current.pix.set(engA.before.pix);
+      else if (mode === 'c64') engC.restoreSnapshot();
+    }
     if (tileMode) {
       for (const [dx, dy] of TILE_OFFSETS)
-        drawLine(wrapXY(anchorX + dx, anchorY + dy)[0], wrapXY(anchorX + dx, anchorY + dy)[1],
+        drawLine(wrapXY(fromX + dx, fromY + dy)[0], wrapXY(fromX + dx, fromY + dy)[1],
                  wrapXY(x + dx, y + dy)[0], wrapXY(x + dx, y + dy)[1], rightBtn);
-    } else drawLine(anchorX, anchorY, x, y, rightBtn);
-    dragX1 = x; dragY1 = y; render(); return;
+    } else drawLine(fromX, fromY, x, y, rightBtn);
+    dragX0 = fromX; dragY0 = fromY; dragX1 = x; dragY1 = y; render(); return;
   }
   if (dragActive && ['rectangle','circle','ellipse'].includes(activeTool)) {
     if (mode === 'amiga' && engA.before) { engA.current.pix.set(engA.before.pix); }
