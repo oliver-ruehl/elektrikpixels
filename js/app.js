@@ -127,6 +127,60 @@ function drawCircle(x0, y0, x1, y1, right, filled) {
     engC.circle(cx, cy, Math.round(Math.hypot(rx, ry) / 2), right, filled);
   }
 }
+/* 5x7 pixel font for the Text tool (no external font dependency) */
+const FONT5X7 = {
+  A:['01110','10001','10001','11111','10001','10001','10001'],
+  B:['11110','10001','10001','11110','10001','10001','11110'],
+  C:['01110','10001','10000','10000','10000','10001','01110'],
+  D:['11110','10001','10001','10001','10001','10001','11110'],
+  E:['11111','10000','10000','11110','10000','10000','11111'],
+  F:['11111','10000','10000','11110','10000','10000','10000'],
+  G:['01110','10001','10000','10111','10001','10001','01110'],
+  H:['10001','10001','10001','11111','10001','10001','10001'],
+  I:['11111','00100','00100','00100','00100','00100','11111'],
+  J:['00111','00010','00010','00010','10010','10010','01100'],
+  K:['10001','10010','10100','11000','10100','10010','10001'],
+  L:['10000','10000','10000','10000','10000','10000','11111'],
+  M:['10001','11011','10101','10101','10001','10001','10001'],
+  N:['10001','11001','10101','10011','10001','10001','10001'],
+  O:['01110','10001','10001','10001','10001','10001','01110'],
+  P:['11110','10001','10001','11110','10000','10000','10000'],
+  Q:['01110','10001','10001','10001','10101','10010','01101'],
+  R:['11110','10001','10001','11110','10100','10010','10001'],
+  S:['01111','10000','10000','01110','00001','00001','11110'],
+  T:['11111','00100','00100','00100','00100','00100','00100'],
+  U:['10001','10001','10001','10001','10001','10001','01110'],
+  V:['10001','10001','10001','10001','10001','01010','00100'],
+  W:['10001','10001','10001','10101','10101','11011','10001'],
+  X:['10001','10001','01010','00100','01010','10001','10001'],
+  Y:['10001','10001','01010','00100','00100','00100','00100'],
+  Z:['11111','00001','00010','00100','01000','10000','11111'],
+  '0':['01110','10001','10011','10101','11001','10001','01110'],
+  '1':['00100','01100','00100','00100','00100','00100','01110'],
+  '2':['01110','10001','00001','00110','01000','10000','11111'],
+  '3':['11110','00001','00001','01110','00001','00001','11110'],
+  '4':['00010','00110','01010','10010','11111','00010','00010'],
+  '5':['11111','10000','11110','00001','00001','10001','01110'],
+  '6':['01110','10000','10000','11110','10001','10001','01110'],
+  '7':['11111','00001','00010','00100','01000','01000','01000'],
+  '8':['01110','10001','10001','01110','10001','10001','01110'],
+  '9':['01110','10001','10001','01111','00001','00001','01110'],
+  '!':['00100','00100','00100','00100','00100','00000','00100'],
+  '?':['01110','10001','00001','00110','00100','00000','00100'],
+  '.':['00000','00000','00000','00000','00000','00110','00110'],
+  '-':['00000','00000','00000','11111','00000','00000','00000'],
+  ':':['00000','00100','00100','00000','00100','00100','00000'],
+  ' ':['00000','00000','00000','00000','00000','00000','00000']
+};
+function drawPixelText(x, y, str, col) {
+  let cx = x;
+  for (const ch of str.toUpperCase()) {
+    const rows = FONT5X7[ch] || FONT5X7['?'];
+    for (let gy = 0; gy < 7; gy++) for (let gx = 0; gx < 5; gx++)
+      if (rows[gy][gx] === '1') engA.put(cx + gx, y + gy, col);
+    cx += 6;
+  }
+}
 function fillAt(x, y, right) {
   if (mode === 'amiga') engA.fillAt(x, y, right ? engA.bk : engA.fg);
   else engC.floodFill(x, y, right);
@@ -503,7 +557,33 @@ function snapStraight(x0, y0, x1, y1) {
   const d = Math.round((ax + ay) / 2), sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
   return [x0 + d * sx, y0 + d * sy];
 }
+function redrawPolyPreview(col, cursor) {
+  if (!engA.before || polyPts.length < 1) return;
+  engA.current.pix.set(engA.before.pix);
+  const pts = cursor ? polyPts.concat([cursor]) : polyPts;
+  for (let i = 0; i + 1 < pts.length; i++)
+    engA.putLine(pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1], col);
+  if (pts.length === 1) engA.put(pts[0][0], pts[0][1], col);
+}
+function finishPoly() {
+  if (polyPts.length < 3 || mode !== 'amiga') return;
+  engA.polygon(polyPts, rightBtn ? engA.bk : engA.fg, $('chkFilled').checked || shiftDown);
+  engA.commit(); polyPts = [];
+  toast('Polygon done'); render();
+}
 function cancelPolygon() { polyPts = []; if (engA.before) { engA.current.pix.set(engA.before.pix); engA.before = null; } }
+function curveControlFromCursor(cx, cy) {
+  const p0 = curvePts[0], p2 = curvePts[1];
+  const mx = (p0[0] + p2[0]) / 2, my = (p0[1] + p2[1]) / 2;
+  const lim = Math.max(W, H);
+  const clamp = v => Math.max(-lim, Math.min(lim, v));
+  return [mx + clamp(2 * (cx - mx)), my + clamp(2 * (cy - my))];
+}
+function redrawCurvePreview(col) {
+  if (!engA.before || curvePts.length !== 2) return;
+  engA.current.pix.set(engA.before.pix);
+  engA.quadCurve(curvePts[0], curveCtrl, curvePts[1], col, 1);
+}
 function cancelCurve() { curvePts = []; curveCtrl = null; if (engA.before) { engA.current.pix.set(engA.before.pix); engA.before = null; } }
 function applyPoint(x, y) {
   const layer = activeOverlayLayer();
@@ -519,6 +599,7 @@ function applyPoint(x, y) {
   render();
 }
 $('viewport').addEventListener('contextmenu', e => e.preventDefault());
+$('viewport').addEventListener('dblclick', () => { if (polyPts.length >= 3 && mode === 'amiga') finishPoly(); });
 $('viewport').addEventListener('pointerdown', e => {
   $('viewport').setPointerCapture(e.pointerId);
   const v = pointerToViewport(e);
@@ -533,7 +614,8 @@ $('viewport').addEventListener('pointerdown', e => {
   drawing = true; dragX0 = dragX1 = lastDrawX = p.x; dragY0 = dragY1 = lastDrawY = p.y;
   anchorX = p.x; anchorY = p.y;
   const filled = $('chkFilled').checked || shiftDown;
-  beginEdit();
+  const multiClick = (activeTool === 'curve' || activeTool === 'polygon') && mode === 'amiga';
+  if (!multiClick) beginEdit();
   if (activeTool === 'draw' || activeTool === 'pixel' || activeTool === 'dot' || activeTool === 'line') {
     dragActive = activeTool !== 'dot' && activeTool !== 'pixel';
     applyPoint(p.x, p.y);
@@ -544,24 +626,37 @@ $('viewport').addEventListener('pointerdown', e => {
   } else if (activeTool === 'rectangle' || activeTool === 'circle' || activeTool === 'ellipse') {
     dragActive = true;
   } else if (activeTool === 'curve' && mode === 'amiga') {
-    if (!curvePts.length) { curvePts = [[p.x, p.y]]; toast('Curve: click end point'); }
-    else if (curvePts.length === 1) { curvePts.push([p.x, p.y]); toast('Curve: move/drag to bend, then click to finish'); }
-    else {
+    if (!curvePts.length) { engA.begin(); curvePts = [[p.x, p.y]]; curveCtrl = null; toast('Curve: click end point'); }
+    else if (curvePts.length === 1) {
+      curvePts.push([p.x, p.y]); curveCtrl = curveControlFromCursor(p.x, p.y);
+      redrawCurvePreview(rightBtn ? engA.bk : engA.fg);
+      toast('Curve: move or drag to bend, click to finish (Esc cancels)');
+    } else {
       const col = rightBtn ? engA.bk : engA.fg;
-      engA.quadCurve(curvePts[0], curveCtrl || [(curvePts[0][0]+curvePts[1][0])/2,(curvePts[0][1]+curvePts[1][1])/2], curvePts[1], col, 1);
+      engA.quadCurve(curvePts[0], curveCtrl, curvePts[1], col, 1);
       engA.commit(); curvePts = []; curveCtrl = null;
+      toast('Curve done');
     }
   } else if (activeTool === 'polygon' && mode === 'amiga') {
-    if (!polyPts.length) { engA.begin(); polyPts = [[p.x, p.y]]; }
-    else polyPts.push([p.x, p.y]);
-  } else if (activeTool === 'brush' || activeTool === 'grab') {
+    const col = rightBtn ? engA.bk : engA.fg;
+    if (!polyPts.length) {
+      engA.begin(); polyPts = [[p.x, p.y]];
+      toast('Polygon: click points, Enter or double-click to finish (Esc cancels)');
+    } else if (rightBtn && polyPts.length >= 3) {
+      finishPoly();
+    } else {
+      polyPts.push([p.x, p.y]);
+      redrawPolyPreview(col, null);
+      toast('Polygon: Enter or double-click to finish (Esc cancels)');
+    }
+  } else if (activeTool === 'grab brush' || activeTool === 'grab') {
     if (mode === 'amiga') { grabMarquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; dragActive = true; }
     else { /* C64 grab tool */ dragActive = true; }
   } else if (activeTool === 'text' && mode === 'amiga') {
     const txt = prompt('Text (uppercase):');
     if (txt) {
       const col = rightBtn ? engA.bk : engA.fg;
-      engA.text(p.x, p.y, txt.toUpperCase(), col);
+      drawPixelText(p.x, p.y, txt, col);
     }
     dragActive = false;
   } else dragActive = true;
@@ -577,25 +672,19 @@ $('viewport').addEventListener('pointermove', e => {
     if (cp) cp.textContent = `${p.x}, ${p.y}`;
     if (window.EPCollab) window.EPCollab.onCursor(p.x, p.y, fgColor());
   }
+  if (activeTool === 'curve' && curvePts.length === 2 && mode === 'amiga' && engA.before && p.inside) {
+    curveCtrl = curveControlFromCursor(p.x, p.y);
+    redrawCurvePreview(rightBtn ? engA.bk : engA.fg);
+    render(); return;
+  }
+  if (activeTool === 'polygon' && polyPts.length && mode === 'amiga' && engA.before) {
+    redrawPolyPreview(rightBtn ? engA.bk : engA.fg, p.inside ? [p.x, p.y] : null);
+    render(); return;
+  }
   if (!drawing || !p.inside) return;
   dragX1 = p.x; dragY1 = p.y;
   const filled = $('chkFilled').checked || shiftDown;
-  if (activeTool === 'curve' && curvePts.length === 2 && mode === 'amiga') {
-    const [p0, p2] = curvePts;
-    curveCtrl = [(p0[0] + p2[0]) / 2 + 2 * (p.x - (p0[0] + p2[0]) / 2),
-                 (p0[1] + p2[1]) / 2 + 2 * (p.y - (p0[1] + p2[1]) / 2)];
-    const col = rightBtn ? engA.bk : engA.fg;
-    engA.current.pix.set(engA.before.pix);
-    engA.quadCurve(p0, curveCtrl, p2, col, 1);
-    render(); return;
-  }
-  if (activeTool === 'polygon' && polyPts.length && mode === 'amiga') {
-    const col = rightBtn ? engA.bk : engA.fg;
-    engA.current.pix.set(engA.before.pix);
-    engA.polygon(polyPts.concat([[p.x, p.y]]), col, filled);
-    render(); return;
-  }
-  if (activeTool === 'brush' || activeTool === 'grab') {
+  if (activeTool === 'grab brush' || activeTool === 'grab') {
     if (grabMarquee) { grabMarquee.x1 = p.x; grabMarquee.y1 = p.y; render(); }
     return;
   }
@@ -641,7 +730,7 @@ $('viewport').addEventListener('pointerup', e => {
   if (panning) { panning = false; return; }
   if (!drawing) return;
   drawing = false;
-  if (activeTool === 'brush' || activeTool === 'grab') {
+  if (activeTool === 'grab brush' || activeTool === 'grab') {
     if (grabMarquee) {
       const ax = Math.min(grabMarquee.x0, grabMarquee.x1), bx = Math.max(grabMarquee.x0, grabMarquee.x1);
       const ay = Math.min(grabMarquee.y0, grabMarquee.y1), by = Math.max(grabMarquee.y0, grabMarquee.y1);
@@ -655,10 +744,7 @@ $('viewport').addEventListener('pointerup', e => {
       }
       grabMarquee = null;
     }
-  } else if (activeTool === 'polygon' && polyPts.length >= 3 && mode === 'amiga') {
-    engA.polygon(polyPts, rightBtn ? engA.bk : engA.fg, $('chkFilled').checked || shiftDown);
-    polyPts = [];
-  } else {
+  } else if (!['poly','polygon','curve','fill','flood'].includes(activeTool)) {
     commitEdit();
   }
   render(); refreshUI();
@@ -1192,7 +1278,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
   if (e.key === 'Escape') { document.querySelectorAll('#menubar .menu.open').forEach(m => m.classList.remove('open')); cancelCurve(); cancelPolygon(); closePreview(); return; }
   if (e.key === 'Enter' && polyPts.length >= 3 && mode === 'amiga') {
-    engA.polygon(polyPts, engA.fg, $('chkFilled').checked); engA.commit(); polyPts = []; render(); return;
+    e.preventDefault(); finishPoly(); return;
   }
   if (k === 'ArrowRight' || k === 'PageUp') { e.preventDefault(); setFrameIndex(frameIndex() + 1); return; }
   if (k === 'ArrowLeft' || k === 'PageDown') { e.preventDefault(); setFrameIndex(frameIndex() - 1); return; }
@@ -1217,7 +1303,7 @@ window.addEventListener('keydown', e => {
   if (K === 'k' && !e.ctrlKey && !e.metaKey) { clearCurrent(); return; }
   if (K === 'g' && !e.ctrlKey && !e.metaKey) { $('chkGrid').checked = !$('chkGrid').checked; render(); return; }
   const toolKeys = mode === 'amiga'
-    ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rectangle', c:'circle', e:'ellipse', w:'polygon', b:'brush', t:'text',
+    ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rectangle', c:'circle', e:'ellipse', w:'polygon', b:'grab brush', t:'text',
         n:'dot', y:'curve', u:'rectangle', o:'ellipse' }
     : { p:'pixel', l:'line', r:'rectangle', e:'circle', f:'fill', g:'grab',
         s:'pixel', u:'rectangle', o:'circle', b:'grab', d:'pixel', v:'line', c:'circle' };
