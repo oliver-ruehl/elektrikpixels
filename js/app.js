@@ -394,7 +394,11 @@ function refreshUI() {
     : [['Pixel','p'],['Line','l'],['Rect','r'],['Circle','e'],['Fill','f'],['Grab','g']];
   if (!tools.some(t => t[0].toLowerCase() === activeTool)) activeTool = tools[0][0].toLowerCase();
   const tbox = $('tools'); tbox.innerHTML = '';
-  const ICON_ALIAS = { pixel:'dot', rect:'rectangle', grab:'brush' };
+  const ICON_ALIAS = {
+    dot:'dot', draw:'pencil', pixel:'dot', line:'line', curve:'curve', fill:'bucket',
+    rectangle:'rect', rect:'rect', circle:'ellipse', ellipse:'ellipse',
+    polygon:'poly', poly:'poly', 'grab brush':'brush', brush:'brush', grab:'brush', text:'pencil'
+  };
   tools.forEach(([name, key], idx) => {
     if (idx > 0 && (name === 'Line' || name === 'Fill' || name === 'Grab' || name === 'Grab Brush' || name === 'Curve'))
       tbox.appendChild(Object.assign(document.createElement('div'), { className: 'tool-sep' }));

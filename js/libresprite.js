@@ -18,7 +18,7 @@ const TOOLS = [
   ['select', 'select', 'Rectangular Marquee (J) — drag to select'],
   ['magic', 'magic', 'Magic Wand — select contiguous same-colour area'],
   ['spray', 'spray', 'Spray / Airbrush (A) — scatter foreground pixels'],
-  ['contour', 'contour', 'Contour (O) — outline contiguous colour regions']
+  ['contour', 'lasso', 'Contour (O) — outline contiguous colour regions']
 ];
 
 function W() { return api.W; }
