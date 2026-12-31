@@ -203,13 +203,20 @@ function installPointer() {
 
   window.addEventListener('pointerup', () => {
     if (!drag) return;
+    const changed = !(tool === 'move' || tool === 'eraser' || tool === 'spray') ||
+      pix().some((v, i) => v !== drag.before[i]);
     drag = null;
     if (tool === 'select') {
       const q = norm(sel);
       if (q.x0 === q.x1 && q.y0 === q.y1) sel = null;
       toast(sel ? `Selected ${q.x1 - q.x0 + 1}×${q.y1 - q.y0 + 1}` : 'Selection cleared');
-    } else if (tool === 'move') finish('Moved');
-    else if (tool === 'eraser' || tool === 'spray') finish();
+    } else if (changed) {
+      if (tool === 'move') finish('Moved');
+      else finish();
+    } else {
+      if (api.abort) api.abort();
+      api.render();
+    }
   }, true);
 }
 

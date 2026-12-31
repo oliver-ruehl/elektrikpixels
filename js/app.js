@@ -8,7 +8,7 @@ const A = window.LAEngine, AD = window.LA_DATA;
 const C = window.MPEngine, CD = window.MP_PALETTES, CP = window.MP_PATTERNS;
 const $ = id => document.getElementById(id);
 const W = 320, H = 200, SIZE = W * H;
-const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const canvas = $('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
 const imageData = ctx.createImageData(W, H);
 
 let mode = 'amiga';
@@ -162,9 +162,18 @@ function duplicateFrame() {
   render(); refreshUI(); toast('Frame duplicated');
 }
 function deleteFrame() {
-  if (frameCount() <= 1) return;
-  if (mode === 'amiga') engA.deleteFrame();
-  else { engC.page = Math.max(0, engC.page - 1); engC.loadPage(C.newPage()); }
+  if (mode === 'amiga') {
+    if (frameCount() <= 1) return;
+    engA.deleteFrame();
+  } else {
+    /* C64 has a fixed 16 pages: clear the current page without destroying another */
+    beginEdit();
+    engC.current.c.fill(engC.bk | (engC.bk << 4));
+    engC.current.d.fill(0);
+    C.computeClash(engC.current);
+    commitEdit();
+    toast('Page cleared (C64 has a fixed 16 pages)');
+  }
   if (window.EPCollab) window.EPCollab.modeChanged();
   render(); refreshUI();
 }
@@ -205,23 +214,33 @@ function refreshLayers() {
   });
 }
 /* Drawing on a transparent overlay layer writes indices 1..N; composited over base in render */
+function wrapXY(x, y) { return [((x % W) + W) % W, ((y % H) + H) % H]; }
 function overlayPut(x, y, col) {
   if (x < 0 || x >= W || y < 0 || y >= H) return;
   const l = activeOverlayLayer();
   if (!l) return;
-  if (tileMode) { TILE_OFFSETS.forEach(([dx, dy]) => { l.pix[((y + dy + H) % H) * W + ((x + dx + W) % W)] = col; l.used = true; }); }
-  else { l.pix[y * W + x] = col; l.used = true; }
+  const [wx, wy] = wrapXY(x, y);
+  l.pix[wy * W + wx] = col; l.used = true;
 }
 const TILE_OFFSETS = [[0,0], [-W,0], [W,0], [0,-H], [0,H], [-W,-H], [W,-H], [-W,H], [W,H]];
+function tilePoints(x, y) {
+  return tileMode ? TILE_OFFSETS.map(([dx, dy]) => wrapXY(x + dx, y + dy)) : [[x, y]];
+}
 
 /* ---------- rendering ---------- */
 function render() {
   const rgba = renderRGBAForFrame(frameIndex());
-  if (onionPrev > 0 || onionNext > 0) {
-    const prevIdx = frameIndex() - 1, nextIdx = frameIndex() + 1;
+  const onionOn = $('chkOnion') && $('chkOnion').checked;
+  if (onionOn && (onionPrev > 0 || onionNext > 0)) {
     const layersOnion = [];
-    if (onionPrev > 0 && prevIdx >= 0) layersOnion.push([renderRGBAForFrame(prevIdx), 0.35, 'prev']);
-    if (onionNext > 0 && nextIdx < frameCount()) layersOnion.push([renderRGBAForFrame(nextIdx), 0.25, 'next']);
+    for (let d = onionPrev; d >= 1; d--) {
+      const idx = frameIndex() - d;
+      if (idx >= 0) layersOnion.push([renderRGBAForFrame(idx), 0.35 / d, 'prev']);
+    }
+    for (let d = onionNext; d >= 1; d--) {
+      const idx = frameIndex() + d;
+      if (idx < frameCount()) layersOnion.push([renderRGBAForFrame(idx), 0.25 / d, 'next']);
+    }
     if (layersOnion.length) {
       const dst = imageData.data;
       for (let i = 0; i < SIZE; i++) {
@@ -383,9 +402,14 @@ function refreshUI() {
   $('brushSize').max = mode === 'amiga' ? '16' : '128';
   $('brushSize').value = String(eng().brushSize);
   $('sizeOut').textContent = String(eng().brushSize);
-  $('lineStep').value = String($('lineStep').value || 1);
-  $('chkAspect').checked = $('chkAspect').checked;
+  $('lineStep').value = String(eng().lineStep || 1);
+  $('chkAspect').checked = engC.aspect;
+  $('chkRound').checked = engC.roundBrush;
+  $('chkCell').checked = engC.cellGrid;
+  $('chkClash').checked = engC.colorClashView;
+  $('chkDitherTr').checked = engC.ditherTransparency;
   $('chkOnion').checked = $('chkOnion').checked;
+  $('btnOnion').classList.toggle('active', $('chkOnion').checked);
   $('chkTile').checked = tileMode;
 
   /* tools */
@@ -395,9 +419,9 @@ function refreshUI() {
   if (!tools.some(t => t[0].toLowerCase() === activeTool)) activeTool = tools[0][0].toLowerCase();
   const tbox = $('tools'); tbox.innerHTML = '';
   const ICON_ALIAS = {
-    dot:'dot', draw:'pencil', pixel:'dot', line:'line', curve:'curve', fill:'bucket',
-    rectangle:'rect', rect:'rect', circle:'ellipse', ellipse:'ellipse',
-    polygon:'poly', poly:'poly', 'grab brush':'brush', brush:'brush', grab:'brush', text:'pencil'
+    dot:'pencil', draw:'pencil', pixel:'pencil', line:'line', curve:'curve', fill:'paint_bucket',
+    rectangle:'rectangle', rect:'rectangle', circle:'ellipse', ellipse:'ellipse',
+    polygon:'polygon', poly:'polygon', 'grab brush':'hand', brush:'hand', grab:'hand', text:'pencil'
   };
   tools.forEach(([name, key], idx) => {
     if (idx > 0 && (name === 'Line' || name === 'Fill' || name === 'Grab' || name === 'Grab Brush' || name === 'Curve'))
@@ -420,6 +444,10 @@ function setTool(name) {
   refreshUI();
 }
 function lsToolActive() { return !!(window.EPLibreSprite && window.EPLibreSprite.getTool()); }
+function syncModifiers() {
+  engC.altColorOnly = altDown;
+  engC.shiftDitherOnly = shiftDown;
+}
 function toggleTimeline() {
   const td = $('timeline-dock'); if (!td) return;
   td.hidden = !td.hidden;
@@ -482,13 +510,12 @@ function applyPoint(x, y) {
   const layer = activeOverlayLayer();
   if (layer) {
     const col = rightBtn ? bkColor() : fgColor();
-    overlayPut(x, y, col);
-    if (tileMode && activeTool !== 'fill') for (const [dx, dy] of TILE_OFFSETS) overlayPut(x + dx, y + dy, col);
-  } else if (tileMode && activeTool === 'draw') {
-    for (const [dx, dy] of TILE_OFFSETS) stampAt(x + dx, y + dy, rightBtn);
+    if (activeTool === 'fill' || activeTool === 'flood') { overlayPut(x, y, col); }
+    else for (const [tx, ty] of tilePoints(x, y)) overlayPut(tx, ty, col);
+  } else if (activeTool === 'fill' || activeTool === 'flood') {
+    fillAt(x, y, rightBtn);
   } else {
-    if (activeTool === 'fill' || activeTool === 'flood') fillAt(x, y, rightBtn);
-    else stampAt(x, y, rightBtn);
+    for (const [tx, ty] of tilePoints(x, y)) stampAt(tx, ty, rightBtn);
   }
   render();
 }
@@ -501,6 +528,7 @@ $('viewport').addEventListener('pointerdown', e => {
     panning = true; lastPanX = e.clientX; lastPanY = e.clientY; return;
   }
   rightBtn = e.button === 2;
+  syncModifiers();
   const p = screenToCanvas(v.x, v.y);
   if (!p.inside) return;
   if (altDown && mode === 'amiga') { /* eyedropper */ setFG(engA.current.pix[p.y * W + p.x]); return; }
@@ -510,12 +538,11 @@ $('viewport').addEventListener('pointerdown', e => {
   beginEdit();
   if (activeTool === 'draw' || activeTool === 'pixel' || activeTool === 'dot' || activeTool === 'line') {
     dragActive = true;
-    if (tileMode && mode === 'amiga') {
-      /* wrap across canvas edges */
-      for (const [dx, dy] of TILE_OFFSETS) applyPoint(p.x + dx, p.y + dy);
-    } else applyPoint(p.x, p.y);
+    applyPoint(p.x, p.y);
   } else if (activeTool === 'fill' || activeTool === 'flood') {
-    fillAt(p.x, p.y, rightBtn); dragActive = false;
+    if (tileMode) for (const [tx, ty] of tilePoints(p.x, p.y)) fillAt(tx, ty, rightBtn);
+    else fillAt(p.x, p.y, rightBtn);
+    dragActive = false;
   } else if (activeTool === 'rect' || activeTool === 'circle') {
     dragActive = true;
   } else if (activeTool === 'curve' && mode === 'amiga') {
@@ -577,14 +604,13 @@ $('viewport').addEventListener('pointermove', e => {
   if (dragActive && ['draw','pixel','dot','line'].includes(activeTool)) {
     let x = p.x, y = p.y;
     if (shiftDown && eng().before) [x, y] = snapStraight(anchorX, anchorY, x, y);
-    if (mode === 'amiga' && engA.before) {
-      engA.current.pix.set(engA.before.pix);
-      drawLine(anchorX, anchorY, x, y, rightBtn);
-      if (tileMode) for (const [dx, dy] of TILE_OFFSETS) drawLine(anchorX + dx, anchorY + dy, x + dx, y + dy, rightBtn);
-    } else if (mode === 'c64') {
-      engC.restoreSnapshot();
-      drawLine(anchorX, anchorY, x, y, rightBtn);
-    }
+    if (mode === 'amiga' && engA.before) engA.current.pix.set(engA.before.pix);
+    else if (mode === 'c64') engC.restoreSnapshot();
+    if (tileMode) {
+      for (const [dx, dy] of TILE_OFFSETS)
+        drawLine(wrapXY(anchorX + dx, anchorY + dy)[0], wrapXY(anchorX + dx, anchorY + dy)[1],
+                 wrapXY(x + dx, y + dy)[0], wrapXY(x + dx, y + dy)[1], rightBtn);
+    } else drawLine(anchorX, anchorY, x, y, rightBtn);
     dragX1 = x; dragY1 = y; render(); return;
   }
   if (dragActive && ['rect','circle'].includes(activeTool)) {
@@ -595,8 +621,16 @@ $('viewport').addEventListener('pointermove', e => {
       if (activeTool === 'rect') { const s = Math.max(Math.abs(x1 - dragX0), Math.abs(y1 - dragY0)); x1 = dragX0 + Math.sign(x1 - dragX0 || 1) * s; y1 = dragY0 + Math.sign(y1 - dragY0 || 1) * s; }
       else { const r = Math.round(Math.hypot(x1 - dragX0, y1 - dragY0)); x1 = dragX0 + r; y1 = dragY0; }
     }
-    if (activeTool === 'rect') drawRect(dragX0, dragY0, x1, y1, rightBtn, filled);
-    else drawCircle(dragX0, dragY0, x1, y1, rightBtn, filled);
+    if (tileMode) {
+      for (const [dx, dy] of TILE_OFFSETS) {
+        const ax = dragX0 + dx, ay = dragY0 + dy, bx = x1 + dx, by = y1 + dy;
+        if (activeTool === 'rect') drawRect(ax, ay, bx, by, rightBtn, filled);
+        else drawCircle(ax, ay, bx, by, rightBtn, filled);
+      }
+    } else {
+      if (activeTool === 'rect') drawRect(dragX0, dragY0, x1, y1, rightBtn, filled);
+      else drawCircle(dragX0, dragY0, x1, y1, rightBtn, filled);
+    }
     render();
   }
 });
@@ -962,7 +996,7 @@ function initUI() {
   $('chkClash').onchange = () => { engC.colorClashView = $('chkClash').checked; render(); };
   $('chkDitherTr').onchange = () => { engC.ditherTransparency = $('chkDitherTr').checked; render(); };
   $('chkGrid').onchange = render;
-  $('chkOnion').onchange = () => { $('btnOnion').textContent = $('chkOnion').checked ? 'Onion ✓' : 'Onion'; render(); };
+  $('chkOnion').onchange = () => { $('btnOnion').classList.toggle('active', $('chkOnion').checked); render(); };
   $('chkTile').onchange = () => { tileMode = $('chkTile').checked; toast(tileMode ? 'Tiled drawing ON' : 'Tiled drawing OFF'); };
   $('onionPrev').oninput = () => { onionPrev = +$('onionPrev').value; render(); };
   $('onionNext').oninput = () => { onionNext = +$('onionNext').value; render(); };
@@ -1055,6 +1089,13 @@ function initUI() {
     toggleTiled: () => { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); },
     fitCanvas, repairClash: () => $('btnRepair').click()
   };
+  const invPal = $('btnInvertPalette');
+  if (invPal) invPal.onclick = () => {
+    if (mode !== 'amiga') { toast('Palette inversion is available in Amiga mode'); return; }
+    const n = 1 << engA.nPlanes;
+    for (let i = 0; i < n; i++) engA.pal[i] = [255 - engA.pal[i][0], 255 - engA.pal[i][1], 255 - engA.pal[i][2]];
+    refreshPalette(); render(); toast('Palette inverted');
+  };
   const t1 = $('btnTimelineToggle'), t2 = $('btnTimelineBtn');
   if (t1) t1.onclick = () => { closeMenus(); toggleTimeline(); };
   if (t2) t2.onclick = toggleTimeline;
@@ -1069,9 +1110,9 @@ function initUI() {
   document.addEventListener('pointerdown', e => {
     if (!e.target.closest('#menubar .menu')) closeMenus();
   });
-  document.querySelectorAll('#menubar .menu-pop .menuitem').forEach(el => {
-    el.onclick = () => closeMenus();
-  });
+  document.querySelector('#menubar').addEventListener('click', e => {
+    if (e.target.closest('.menu-pop .menuitem')) closeMenus();
+  }, true);
   document.querySelectorAll('#menubar [data-action]').forEach(el => {
     el.onclick = () => { const fn = menuActions[el.dataset.action]; if (fn) fn(); };
   });
@@ -1160,7 +1201,7 @@ window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && K === 'p') { e.preventDefault(); exportPNG(); return; }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && K === 'g') { e.preventDefault(); exportGIF(); return; }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && K === 's') { e.preventDefault(); $('btnSave').click(); return; }
-  shiftDown = e.shiftKey; altDown = e.altKey; ctrlDown = e.ctrlKey || e.metaKey;
+  shiftDown = e.shiftKey; altDown = e.altKey; ctrlDown = e.ctrlKey || e.metaKey; syncModifiers();
   if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
   if (e.key === 'Escape') { document.querySelectorAll('#menubar .menu.open').forEach(m => m.classList.remove('open')); cancelCurve(); cancelPolygon(); closePreview(); return; }
   if (e.key === 'Enter' && polyPts.length >= 3 && mode === 'amiga') {
@@ -1168,11 +1209,11 @@ window.addEventListener('keydown', e => {
   }
   if (k === 'ArrowRight' || k === 'PageUp') { e.preventDefault(); setFrameIndex(frameIndex() + 1); return; }
   if (k === 'ArrowLeft' || k === 'PageDown') { e.preventDefault(); setFrameIndex(frameIndex() - 1); return; }
-  if (e.shiftKey && k === 'T') { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); return; }
+  if (e.shiftKey && K === 't') { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); return; }
   if (k === 'Tab') { e.preventDefault(); toggleTimeline(); return; }
   if (k === 'F3') { e.preventDefault(); $('chkOnion').checked = !$('chkOnion').checked; $('chkOnion').onchange(); return; }
   if (k === 'F7') { e.preventDefault(); openPreview(); return; }
-  if (k === 'X' && !e.ctrlKey && !e.metaKey) {
+  if (K === 'x' && !e.ctrlKey && !e.metaKey) {
     const f = fgColor(), bk = bkColor(); setFG(bk); setBK(f); toast('Swapped FG/BK'); return;
   }
   if (k === 'Home') { e.preventDefault(); setFrameIndex(0); return; }
@@ -1186,8 +1227,8 @@ window.addEventListener('keydown', e => {
   }
   if (k === '[') { setFG((fgColor() + palLen() - 1) % palLen()); return; }
   if (k === ']') { setFG((fgColor() + 1) % palLen()); return; }
-  if (k === 'K' && !e.ctrlKey && !e.metaKey) { clearCurrent(); return; }
-  if (k === 'G' && !e.ctrlKey && !e.metaKey) { $('chkGrid').checked = !$('chkGrid').checked; render(); return; }
+  if (K === 'k' && !e.ctrlKey && !e.metaKey) { clearCurrent(); return; }
+  if (K === 'g' && !e.ctrlKey && !e.metaKey) { $('chkGrid').checked = !$('chkGrid').checked; render(); return; }
   const L = window.EPLibreSprite && window.EPLibreSprite.actions;
   if (L && (e.ctrlKey || e.metaKey)) {
     if (K === 'a') { e.preventDefault(); L.lsSelectAll(); return; }
@@ -1200,28 +1241,28 @@ window.addEventListener('keydown', e => {
     if (window.EPLibreSprite.getSelection()) { e.preventDefault(); L.lsDelete(); return; }
   }
   if (L && !e.ctrlKey && !e.metaKey) {
-    if (K === 'I') { L.lsEyedropper(); return; }
-    if (K === 'E') { L.lsEraser(); return; }
-    if (K === 'M') { L.lsMove(); return; }
-    if (K === 'A') { L.lsSpray(); return; }
-    if (K === 'O' && mode === 'amiga') { L.lsContour(); return; }
-    if (K === 'J') { L.lsSelect(); return; }
+    if (K === 'i') { L.lsEyedropper(); return; }
+    if (K === 'e') { L.lsEraser(); return; }
+    if (K === 'm') { L.lsMove(); return; }
+    if (K === 'a') { L.lsSpray(); return; }
+    if (K === 'o' && mode === 'amiga') { L.lsContour(); return; }
+    if (K === 'j') { L.lsSelect(); return; }
   }
   const toolKeys = mode === 'amiga'
-    ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rect', c:'circle', e:'ellipse', w:'poly', b:'brush', t:'text',
-        n:'dot', y:'curve', u:'rect', o:'ellipse' }
-    : { p:'pixel', l:'line', r:'rect', e:'circle', f:'fill', g:'grab',
-        s:'pixel', u:'rect', o:'circle', b:'grab' };
+    ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rectangle', c:'circle', e:'ellipse', w:'polygon', b:'brush', t:'text',
+        n:'dot', y:'curve', u:'rectangle', o:'ellipse' }
+    : { p:'pixel', l:'line', r:'rectangle', e:'circle', f:'fill', g:'grab',
+        s:'pixel', u:'rectangle', o:'circle', b:'grab', d:'pixel', v:'line', c:'circle' };
   if (toolKeys[K]) { setTool(toolKeys[K]); return; }
   if (K === 'i') { /* eyedropper */ setTool(activeTool); if (lastCursor && mode === 'amiga') setFG(engA.current.pix[lastCursor.y * W + lastCursor.x]); return; }
   if (K === 'm' || K === 'h' || K === 'z') { toast('Use Space-drag to pan and wheel to zoom'); return; }
   if (/^[0-9]$/.test(k) && Number(k) < palLen()) setFG(Number(k));
 });
 window.addEventListener('keyup', e => {
-  shiftDown = e.shiftKey; altDown = e.altKey; ctrlDown = e.ctrlKey || e.metaKey;
+  shiftDown = e.shiftKey; altDown = e.altKey; ctrlDown = e.ctrlKey || e.metaKey; syncModifiers();
   if (e.code === 'Space') spaceDown = false;
 });
-window.addEventListener('blur', () => { shiftDown = altDown = ctrlDown = spaceDown = false; });
+window.addEventListener('blur', () => { shiftDown = altDown = ctrlDown = spaceDown = false; syncModifiers(); });
 window.addEventListener('resize', () => { if (fitMode) fitCanvas(); else render(); });
 
 /* ---------- init ---------- */
@@ -1240,8 +1281,18 @@ function applyImport() {
       switchMode('amiga', true);
       engA.begin(); engA.frames = [{ w: p.w || W, h: p.h || H, pix: new Uint8Array(p.pix) }];
       engA.frame = 0; engA.commit();
-      if (typeof p.paletteIdx === 'number' && AD.PALETTES[p.paletteIdx]) {
+      if (typeof p.paletteIdx === 'number' && AD.PALETTES[p.paletteIdx] && !p.pal) {
         engA.paletteIdx = p.paletteIdx; engA.setPalette(AD.PALETTES[p.paletteIdx].rgb, AD.PALETTES[p.paletteIdx].plane);
+      } else if (Array.isArray(p.pal)) {
+        const n = p.nPlanes || engA.nPlanes;
+        engA.setPalette(p.pal, n);
+        const match = AD.PALETTES.findIndex(q => q.name === p.paletteName);
+        engA.paletteIdx = match >= 0 ? match : 0;
+      }
+      if (typeof p.camg === 'number') {
+        engA.camg = p.camg;
+        const sm = AD.SCREEN_MODES.find(s => s.name === p.screenMode || s.camg === p.camg);
+        if (sm && $('screenSel')) $('screenSel').value = sm.name;
       }
     }
     refreshUI(); toast('Imported from Converter — Ctrl+Z to undo');
@@ -1269,6 +1320,7 @@ function init() {
       setZoom: z => { zoom = z; fitMode = false; render(); },
       getAspect: aspectX,
       begin: beginEdit,
+      abort: () => { if (mode === 'amiga') engA.before = null; else engC.beforeSnapshot = null; },
       commit: () => { commitEdit(); render(); refreshUI(); if (window.EPCollab) window.EPCollab.modeChanged(); },
       getFG: fgColor, getBK: bkColor, setFG, setBK,
       getPix: () => mode === 'amiga' ? engA.current.pix : engC.current.c,

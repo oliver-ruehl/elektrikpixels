@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ElektrikPixels — Ultimate Retro Pixel Studio</title>
-<link rel="stylesheet" href="css/style.css?v=13">
+<link rel="stylesheet" href="css/style.css?v=14">
 </head>
 <body>
 <div id="app">
@@ -28,7 +28,7 @@
         <button type="button" class="menuitem" data-click="btnUndo">Undo <span>Ctrl+Z</span></button>
         <button type="button" class="menuitem" data-click="btnRedo">Redo <span>Ctrl+Y</span></button>
         <button type="button" class="menuitem" data-click="btnNew">Clear Frame <span>K</span></button>
-        <button type="button" class="menuitem" data-click="btnClearBrush">Clear Grabbed Brush <span>X</span></button>
+        <button type="button" class="menuitem" data-click="btnClearBrush">Clear Grabbed Brush</button>
         <button type="button" class="menuitem" data-ls-action="lsCut">Cut <span>Ctrl+X</span></button>
         <button type="button" class="menuitem" data-ls-action="lsCopy">Copy <span>Ctrl+C</span></button>
         <button type="button" class="menuitem" data-ls-action="lsPaste">Paste <span>Ctrl+V</span></button>
@@ -43,8 +43,6 @@
     </div>
     <div class="menu"><button type="button" class="menu-trigger">Sprite</button>
       <div class="menu-pop">
-        <label class="menuitem">Colour Depth <select id="menuNumColors" disabled><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option><option>64</option><option>256</option></select></label>
-        <label class="menuitem">Palette <select id="menuPaletteSel" disabled></select></label>
         <button type="button" class="menuitem" data-ls-action="lsFlipH">Flip Horizontal</button>
         <button type="button" class="menuitem" data-ls-action="lsFlipV">Flip Vertical</button>
         <button type="button" class="menuitem" data-ls-action="lsRot90">Rotate 90° CW</button>
@@ -88,7 +86,7 @@
     </div>
     <div class="menu"><button type="button" class="menu-trigger">Scripts</button>
       <div class="menu-pop">
-        <button type="button" class="menuitem" data-click="btnFilterInvert">Invert Palette</button>
+        <button type="button" class="menuitem" id="btnInvertPalette">Invert Palette</button>
         <button type="button" class="menuitem" data-click="btnFilterDespeckle">Despeckle</button>
         <button type="button" class="menuitem" data-click="btnFilterBlur">Blur</button>
         <a class="menuitem" href="convert.html">Image Converter →</a>
@@ -127,16 +125,16 @@
       <label class="ctx-field" title="Line step">Step <input id="lineStep" type="range" min="1" max="32" value="1"><output id="stepOut">1</output></label>
       <label class="ctx-field">Fill <select id="fillSel">
         <option value="solid">Solid</option><option value="pattern">Pattern</option>
-        <option value="circular">Circular gradient</option><option value="linear">Linear gradient</option>
-        <option value="vertical">Vertical gradient</option>
+        <option value="gradient-circular">Circular gradient</option><option value="gradient-linear">Linear gradient</option>
+        <option value="gradient-vertical">Vertical gradient</option>
       </select></label>
       <label class="ctx-field">Ink <select id="modeSel">
         <option value="color">Color</option><option value="matte">Matte</option>
-        <option value="replace">Replace</option><option value="blend">Blend</option><option value="smooth">Smooth</option>
+        <option value="repl">Replace</option><option value="blend">Blend</option><option value="smooth">Smooth</option>
       </select></label>
       <label class="ctx-field">Sym <select id="symmSel">
-        <option value="none">None</option><option value="x">Mirror X</option>
-        <option value="y">Mirror Y</option><option value="quad">4-way quad</option><option value="tile">Tile</option>
+        <option value="none">None</option><option value="mirrorX">Mirror X</option>
+        <option value="mirrorY">Mirror Y</option><option value="quad">4-way quad</option><option value="tile">Tile</option>
       </select></label>
     </div>
     <div class="ctx-group" id="c64Options" hidden>
@@ -147,7 +145,7 @@
     <div class="ctx-group" id="c64AspectRow" hidden></div>
     <span class="ctx-sep"></span>
     <div class="ctx-group">
-      <label class="ctx-chk"><input type="checkbox" id="chkFilled"> Pixel-perfect</label>
+      <label class="ctx-chk"><input type="checkbox" id="chkFilled"> Filled shapes</label>
       <label class="ctx-chk"><input type="checkbox" id="chkGrid"> Grid</label>
       <label class="ctx-chk"><input type="checkbox" id="chkOnion"> Onion</label>
       <label class="ctx-chk"><input type="checkbox" id="chkTile"> Tile</label>
@@ -190,7 +188,7 @@
         <summary>Patterns &amp; Brushes</summary>
         <div id="patterns" class="patterns"></div>
         <div id="slots" class="slots"></div>
-        <button id="btnClearBrush" type="button" class="full-btn" title="Clear grabbed brush (X)">Clear Brush</button>
+        <button id="btnClearBrush" type="button" class="full-btn" title="Clear grabbed brush">Clear Brush</button>
       </details>
       <details>
         <summary>Extras</summary>
@@ -298,8 +296,8 @@
 <script src="lib/gif.js?v=1"></script>
 <script src="js/collab.js?v=1"></script>
 <script src="js/extras.js?v=1"></script>
-<script src="js/icons.js?v=2"></script>
-<script src="js/libresprite.js?v=6"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/icons.js?v=3"></script>
+<script src="js/libresprite.js?v=7"></script>
+<script src="js/app.js?v=10"></script>
 </body>
 </html>
