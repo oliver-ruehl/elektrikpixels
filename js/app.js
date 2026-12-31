@@ -9,7 +9,7 @@ const C = window.MPEngine, CD = window.MP_PALETTES, CP = window.MP_PATTERNS;
 const $ = id => document.getElementById(id);
 const W = 320, H = 200, SIZE = W * H;
 const canvas = $('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
-const imageData = ctx.createImageData(W, H);
+let imageData = ctx.createImageData(W, H);
 
 let mode = 'amiga';
 let engA = new A.Engine();
@@ -53,6 +53,18 @@ function aspectX() {
   if (!engA.aspect) return 1;
   const m = AD.SCREEN_MODES.find(s => (s.camg & 0x00070000) === (engA.camg & 0x00070000));
   return m ? Math.max(0.25, Math.min(4, m.aspect / 0.909090909090909)) : 1;
+}
+function cw() { return mode === 'amiga' ? (engA.w || W) : W; }
+function ch() { return mode === 'amiga' ? (engA.h || H) : H; }
+function csize() { return cw() * ch(); }
+function syncCanvasSize() {
+  const w = cw(), h = ch();
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    imageData = ctx.createImageData(w, h);
+    thumbTmp = null;
+    if (window.EPCollab) window.EPCollab.modeChanged();
+  }
 }
 function dispW() { return canvas.width * zoom * aspectX(); }
 function dispH() { return canvas.height * zoom; }
@@ -254,7 +266,7 @@ function restoreBefore() {
 
 /* ---------- shared overlay layers (LibreSprite-inspired) ---------- */
 function newLayer(name) {
-  return { name: name || ('Layer ' + (layers.length + 1)), visible: true, locked: false, pix: new Uint8Array(SIZE), used: false };
+  return { name: name || ('Layer ' + (layers.length + 1)), visible: true, locked: false, pix: new Uint8Array(csize()), used: false };
 }
 function resetLayers() { layers = [newLayer('Background')]; activeLayer = 0; refreshLayers(); }
 function activeOverlayLayer() {
@@ -279,21 +291,26 @@ function refreshLayers() {
   });
 }
 /* Drawing on a transparent overlay layer writes indices 1..N; composited over base in render */
-function wrapXY(x, y) { return [((x % W) + W) % W, ((y % H) + H) % H]; }
+function wrapXY(x, y) { const cw = cw(), ch = ch(); return [((x % cw) + cw) % cw, ((y % ch) + ch) % ch]; }
 function overlayPut(x, y, col) {
-  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  if (x < 0 || x >= cw() || y < 0 || y >= ch()) return;
   const l = activeOverlayLayer();
   if (!l) return;
   const [wx, wy] = wrapXY(x, y);
-  l.pix[wy * W + wx] = col; l.used = true;
+  l.pix[wy * cw() + wx] = col; l.used = true;
 }
-const TILE_OFFSETS = [[0,0], [-W,0], [W,0], [0,-H], [0,H], [-W,-H], [W,-H], [-W,H], [W,H]];
+function tileOffsets() {
+  const w = cw(), h = ch();
+  return [[0,0], [-w,0], [w,0], [0,-h], [0,h], [-w,-h], [w,-h], [-w,h], [w,h]];
+}
 function tilePoints(x, y) {
-  return tileMode ? TILE_OFFSETS.map(([dx, dy]) => wrapXY(x + dx, y + dy)) : [[x, y]];
+  return tileMode ? tileOffsets().map(([dx, dy]) => wrapXY(x + dx, y + dy)) : [[x, y]];
 }
 
 /* ---------- rendering ---------- */
 function render() {
+  syncCanvasSize();
+  const CW = cw(), CH = ch(), CS = CW * CH;
   const rgba = renderRGBAForFrame(frameIndex());
   const onionOn = $('chkOnion') && $('chkOnion').checked;
   if (onionOn && (onionPrev > 0 || onionNext > 0)) {
@@ -308,7 +325,7 @@ function render() {
     }
     if (layersOnion.length) {
       const dst = imageData.data;
-      for (let i = 0; i < SIZE; i++) {
+      for (let i = 0; i < CS; i++) {
         let r = rgba[i*4], g = rgba[i*4+1], b = rgba[i*4+2], a = rgba[i*4+3];
         for (const [src, op, kind] of layersOnion) {
           const sa = (src[i*4+3] / 255) * op;
@@ -326,15 +343,15 @@ function render() {
         dst[i*4] = r; dst[i*4+1] = g; dst[i*4+2] = b; dst[i*4+3] = a;
       }
       ctx.putImageData(imageData, 0, 0);
-    } else ctx.putImageData(new ImageData(rgba, W, H), 0, 0);
-  } else ctx.putImageData(new ImageData(rgba, W, H), 0, 0);
+    } else ctx.putImageData(new ImageData(rgba, CW, CH), 0, 0);
+  } else ctx.putImageData(new ImageData(rgba, CW, CH), 0, 0);
 
   /* Composite visible overlay layers */
   const pal = paletteRGB();
   for (const l of layers) {
     if (!l.visible || !l.used || l === layers[0]) continue;
-    const img = ctx.getImageData(0, 0, W, H);
-    for (let i = 0; i < SIZE; i++) {
+    const img = ctx.getImageData(0, 0, CW, CH);
+    for (let i = 0; i < CS; i++) {
       const idx = l.pix[i];
       if (!idx) continue;
       const rgb = pal[idx % pal.length] || [255, 255, 255];
@@ -371,8 +388,8 @@ function drawOverlay() {
   if ($('chkGrid').checked && zoom >= 3) {
     const gw = mode === 'c64' && $('chkCell').checked ? 8 : 16;
     octx.strokeStyle = 'rgba(255,255,255,.22)'; octx.lineWidth = 1 / zoom;
-    for (let x = 0; x <= W; x += gw) { octx.beginPath(); octx.moveTo(x + 0.5 / zoom, 0); octx.lineTo(x + 0.5 / zoom, H); octx.stroke(); }
-    for (let y = 0; y <= H; y += gw) { octx.beginPath(); octx.moveTo(0, y + 0.5 / zoom); octx.lineTo(W, y + 0.5 / zoom); octx.stroke(); }
+    for (let x = 0; x <= cw(); x += gw) { octx.beginPath(); octx.moveTo(x + 0.5 / zoom, 0); octx.lineTo(x + 0.5 / zoom, H); octx.stroke(); }
+    for (let y = 0; y <= ch(); y += gw) { octx.beginPath(); octx.moveTo(0, y + 0.5 / zoom); octx.lineTo(W, y + 0.5 / zoom); octx.stroke(); }
   }
   if (grabMarquee) {
     const ax = Math.min(grabMarquee.x0, grabMarquee.x1), ay = Math.min(grabMarquee.y0, grabMarquee.y1);
@@ -398,12 +415,12 @@ function refreshTimeline() {
       box.appendChild(c);
     }
   }
-  const tmp = thumbTmp || (thumbTmp = Object.assign(document.createElement('canvas'), { width: W, height: H }));
+  const tmp = thumbTmp || (thumbTmp = Object.assign(document.createElement('canvas'), { width: cw(), height: ch() }));
   const tmpCtx = tmp.getContext('2d', { willReadFrequently: true });
   Array.from(box.children).forEach((c, i) => {
     c.classList.toggle('active', i === frameIndex());
     const rgba = renderRGBAForFrame(i);
-    tmpCtx.putImageData(new ImageData(rgba, W, H), 0, 0);
+    tmpCtx.putImageData(new ImageData(rgba, cw(), ch()), 0, 0);
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, c.width, c.height);
   });
@@ -552,7 +569,7 @@ function refreshSlots() {
 function screenToCanvas(sx, sy) {
   const ax = aspectX();
   const x = Math.floor((sx - camX) / (zoom * ax)), y = Math.floor((sy - camY) / zoom);
-  return { x, y, inside: x >= 0 && x < W && y >= 0 && y < H };
+  return { x, y, inside: x >= 0 && x < cw() && y >= 0 && y < ch() };
 }
 function pointerToViewport(e) {
   const r = $('viewport').getBoundingClientRect();
@@ -711,7 +728,7 @@ $('viewport').addEventListener('pointermove', e => {
       else if (mode === 'c64') engC.restoreSnapshot();
     }
     if (tileMode) {
-      for (const [dx, dy] of TILE_OFFSETS)
+      for (const [dx, dy] of tileOffsets())
         drawLine(wrapXY(fromX + dx, fromY + dy)[0], wrapXY(fromX + dx, fromY + dy)[1],
                  wrapXY(x + dx, y + dy)[0], wrapXY(x + dx, y + dy)[1], rightBtn);
     } else drawLine(fromX, fromY, x, y, rightBtn);
@@ -727,7 +744,7 @@ $('viewport').addEventListener('pointermove', e => {
       else { const s = Math.max(Math.abs(x1 - dragX0), Math.abs(y1 - dragY0)); x1 = dragX0 + Math.sign(x1 - dragX0 || 1) * s; y1 = dragY0 + Math.sign(y1 - dragY0 || 1) * s; }
     }
     if (tileMode) {
-      for (const [dx, dy] of TILE_OFFSETS) {
+      for (const [dx, dy] of tileOffsets()) {
         const ax = dragX0 + dx, ay = dragY0 + dy, bx = x1 + dx, by = y1 + dy;
         if (activeTool === 'rectangle') drawRect(ax, ay, bx, by, rightBtn, filled);
         else drawCircle(ax, ay, bx, by, rightBtn, filled);
@@ -884,6 +901,7 @@ async function importFile(file) {
       engA.begin(); engA.w = form.w; engA.h = form.h;
       engA.frames = (form.frames || [form]).map(f => ({ w: f.w, h: f.h, pix: f.pix }));
       engA.frame = 0; engA.setPalette(form.pal, form.nPlanes); engA.camg = form.camg; engA.commit();
+      syncCanvasSize(); resetLayers(); fitCanvas();
       refreshUI(); toast('Loaded ' + (form.frames ? 'ANIM' : 'IFF'));
     });
     return;
@@ -932,7 +950,7 @@ function exportGIF() {
   if (!frames.length) { toast('Nothing to export'); return; }
   const pal = mode === 'amiga' ? engA.pal.slice(0, 1 << engA.nPlanes) : (CD[engC.palette] || CD[0]).rgb;
   const bytes = mode === 'amiga'
-    ? A.saveGIF(frames.map(f => f.indices), W, H, pal, frames[0].delayCs, true)
+    ? A.saveGIF(frames.map(f => f.indices), cw(), ch(), pal, frames[0].delayCs, true)
     : window.MPGif.encodeGIF(frames, window.MPGif.makePalette(pal), W, H);
   download(new Blob([bytes], { type: 'image/gif' }), 'elektrikpixels.gif');
   toast('Saved animated GIF');
@@ -946,10 +964,12 @@ function playPreview() {
   const frames = collectFrames();
   if (!frames.length) return;
   const pctx = $('previewCanvas').getContext('2d'), pal = paletteRGB();
+  const PW = cw(), PH = ch();
+  $('previewCanvas').width = PW; $('previewCanvas').height = PH;
   const step = () => {
     const f = frames[previewIdx % frames.length];
-    const rgba = A.renderRGBA(f.indices, W, H, pal);
-    pctx.putImageData(new ImageData(rgba, W, H), 0, 0);
+    const rgba = A.renderRGBA(f.indices, PW, PH, pal);
+    pctx.putImageData(new ImageData(rgba, PW, PH), 0, 0);
     $('previewFrameInfo').textContent = `Frame ${(previewIdx % frames.length) + 1} / ${frames.length}`;
     previewIdx++;
   };
@@ -963,7 +983,9 @@ function switchMode(newMode, silent) {
   mode = newMode;
   if (window.EPCollab) window.EPCollab.modeChanged();
   if (window.EPExtras) { window.EPExtras.frameTags.reload(); refreshTags(); }
+  syncCanvasSize();
   resetLayers();
+  fitCanvas();
   refreshUI();
   if (!silent) toast('Switched to ' + (mode === 'amiga' ? 'Amiga' : 'C64') + ' mode');
 }
@@ -1066,7 +1088,7 @@ function initUI() {
   for (const m of AD.SCREEN_MODES) $('screenSel').add(new Option(m.name, m.name));
   $('screenSel').onchange = () => {
     const m = AD.SCREEN_MODES.find(s => s.name === $('screenSel').value);
-    if (m) { engA.setScreenMode(m, true); refreshUI(); toast('Screen: ' + m.name); }
+    if (m) { engA.setScreenMode(m, true); resetLayers(); syncCanvasSize(); fitCanvas(); refreshUI(); toast('Screen: ' + m.name); }
   };
   for (let i = 0; i < AD.BRUSHES.length; i++) $('brushSel').add(new Option(AD.BRUSHES[i].name, String(i)));
   $('brushSel').add(new Option('Custom size', 'size'));
@@ -1226,7 +1248,7 @@ function fitCanvas() {
   const vp = $('viewport');
   const vw = vp.clientWidth - 60, vh = vp.clientHeight - 60;
   if (vw < 100 || vh < 100) return;
-  zoom = Math.max(0.5, Math.min(12, Math.min(vw / (W * aspectX()), vh / H)));
+  zoom = Math.max(0.5, Math.min(12, Math.min(vw / (cw() * aspectX()), vh / ch())));
   camX = Math.round((vp.clientWidth - dispW()) / 2);
   camY = Math.round((vp.clientHeight - dispH()) / 2);
   fitMode = true; render();
@@ -1362,6 +1384,7 @@ function applyImport() {
         if (sm && $('screenSel')) $('screenSel').value = sm.name;
       }
     }
+    syncCanvasSize(); resetLayers(); fitCanvas();
     refreshUI(); toast('Imported from Converter — Ctrl+Z to undo');
   } catch (e) { toast('Import failed: ' + e.message); }
 }
