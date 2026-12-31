@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ElektrikPixels — Ultimate Retro Pixel Studio</title>
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <header class="brand">
+      <div class="brandrow">
+        <h1>ElektrikPixels</h1>
+        <a class="mode-btn active" id="modeAmiga" title="Amiga / Deluxe Paint mode (2–256 colours, IFF/ANIM)">AMIGA</a>
+        <a class="mode-btn" id="modeC64" title="Commodore 64 mode (16 colours, Koala .kla)">C64</a>
+      </div>
+      <p class="tagline" id="tagline">Amiga + C64 · One ultimate pixel studio</p>
+      <a class="navlink" href="convert.html">Image Converter →</a>
+    </header>
+
+    <div class="row btn-row">
+      <button id="btnLoad" title="Import image or retro file (Ctrl+O)">Import</button>
+      <button id="btnSave" title="Download native file + PNG (Ctrl+Shift+S)">Save</button>
+      <button id="btnNew" title="Clear current frame (K)">Clear</button>
+    </div>
+    <div class="row btn-row">
+      <button id="btnSaveNative" title="Download native .iff or .kla">IFF/.kla</button>
+      <button id="btnSavePNG" title="Download PNG (Ctrl+Shift+P)">PNG</button>
+      <button id="btnSaveGIF" title="Download animated GIF (Ctrl+Shift+G)">GIF</button>
+      <button id="btnSheet" title="Export sprite sheet PNG + JSON">Sheet</button>
+    </div>
+    <div class="row btn-row">
+      <button id="btnServerLoad" title="Load from server (URL ID or latest save)">Server Load</button>
+      <button id="btnServerSave" title="Save on server with its own ID (Ctrl+S)">Server Save</button>
+    </div>
+    <div class="row"><select id="saveList" title="Your saved artworks"><option value="">My Saves…</option></select> <button id="btnDeleteSave" title="Delete selected save (only your own)">Delete</button></div>
+    <div class="row btn-row">
+      <button id="btnShare" title="Create a shareable link">Share Link</button>
+      <button id="btnLive" title="Paint together in real time">Live Paint</button>
+    </div>
+    <div id="liveStatus" class="live-status" hidden></div>
+    <p id="status" class="status">Ready</p>
+
+    <details open>
+      <summary>Palette &amp; Colour</summary>
+      <div id="palette" class="palette"></div>
+      <div class="palrow"><select id="paletteSel" title="Palette"></select><input id="palEditor" type="color" value="#ff0000" title="Edit foreground colour"></div>
+      <div class="palrow"><label>FG</label><span id="fgSwatch" class="fgbox"></span><label>BK</label><span id="bkSwatch" class="fgbox"></span></div>
+      <div id="amigaScreenRow" class="row"><select id="screenSel" title="Amiga screen mode"></select></div>
+      <div id="amigaColorsRow" class="sliderrow"><label>Colour depth <output id="numColorsOut">32</output></label><select id="numColors"><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option><option>64</option><option>256</option></select></div>
+      <div id="c64Checks" class="opts" hidden>
+        <label><input type="checkbox" id="chkClash"> Clash overlay</label>
+        <label><input type="checkbox" id="chkDitherTr"> Dither transparency</label>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Tools</summary>
+      <div id="tools" class="tools"></div>
+      <div class="sliderrow"><label>Brush size <output id="sizeOut">1</output></label><input id="brushSize" type="range" min="1" max="128" value="1"></div>
+      <div class="sliderrow"><label>Line step <output id="stepOut">1</output></label><input id="lineStep" type="range" min="1" max="32" value="1"></div>
+      <div id="amigaOptions" class="opts">
+        <label><input type="checkbox" id="chkAspectAmiga"> Amiga pixel aspect</label>
+        <div class="palrow"><label>Brush</label><select id="brushSel"></select></div>
+        <div class="palrow"><label>Fill</label><select id="fillSel">
+          <option value="solid">Solid</option><option value="pattern">Pattern</option>
+          <option value="gradient-circular">Circular gradient</option>
+          <option value="gradient-linear">Linear gradient</option>
+          <option value="gradient-vertical">Vertical gradient</option>
+        </select></div>
+        <div class="palrow"><label>Ink</label><select id="modeSel">
+          <option value="color">Color</option><option value="matte">Matte</option>
+          <option value="repl">Replace</option><option value="blend">Blend</option>
+          <option value="smooth">Smooth</option>
+        </select></div>
+        <div class="palrow"><label>Symmetry</label><select id="symmSel">
+          <option value="none">None</option><option value="mirrorX">Mirror X</option>
+          <option value="mirrorY">Mirror Y</option><option value="quad">4-way quad</option>
+          <option value="tile">Tile</option>
+        </select></div>
+        <label><input type="checkbox" id="chkFilled"> Filled shapes</label>
+      </div>
+      <div id="c64Options" class="opts" hidden>
+        <label><input type="checkbox" id="chkAspect"> C64 pixel aspect (1.2× wide)</label>
+        <label><input type="checkbox" id="chkRound"> Round brush</label>
+        <label><input type="checkbox" id="chkCell"> 8×8 cell grid</label>
+      </div>
+      <label><input type="checkbox" id="chkGrid"> Pixel grid</label>
+      <label><input type="checkbox" id="chkOnion"> Onion skin (prev frame)</label>
+      <label><input type="checkbox" id="chkTile"> Tiled drawing (wrap edges)</label>
+    </details>
+
+    <details>
+      <summary>Brushes, Patterns &amp; Slots</summary>
+      <div id="patterns" class="patterns"></div>
+      <div id="slots" class="slots"></div>
+      <button id="btnClearBrush" title="Clear grabbed brush (X)">Clear Brush</button>
+    </details>
+
+    <details>
+      <summary>LibreSprite Extras</summary>
+      <div class="minihead"><span>Frame tags</span><span><button id="btnAddTag" title="Tag current frame">+ Tag</button> <button id="btnDelTag" title="Remove selected tag">−</button></span></div>
+      <div class="row"><input id="tagName" type="text" placeholder="tag name (idle, walk…)" maxlength="24"></div>
+      <div class="row"><select id="tagList" size="3" title="Frame tags"></select></div>
+      <div class="minihead"><span>Filters</span></div>
+      <div class="row btn-row">
+        <button id="btnFilterInvert" title="Invert palette indices">Invert</button>
+        <button id="btnFilterDespeckle" title="3×3 median filter">Despeckle</button>
+        <button id="btnFilterBlur" title="Soften pixels">Blur</button>
+      </div>
+      <div class="row btn-row">
+        <button id="btnFilterShiftH" title="Shift horizontally with wrap">Shift H</button>
+        <button id="btnFilterShiftV" title="Shift vertically with wrap">Shift V</button>
+        <button id="btnImportSheet" title="Import a sprite sheet PNG">Import Sheet</button>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Layers &amp; Frames (Timeline)</summary>
+      <div class="minihead"><span>Layers</span><span><button id="btnAddLayer" title="Add layer">+ Layer</button> <button id="btnDelLayer" title="Delete layer">−</button></span></div>
+      <div id="layers" class="layers"></div>
+      <div class="minihead"><span>Onion skin</span><span><input id="onionPrev" type="range" min="0" max="3" value="1" title="Previous frames"> <input id="onionNext" type="range" min="0" max="3" value="0" title="Next frames"> <select id="onionStyle" title="Onion display"><option value="tint">Red/Blue tint</option><option value="merge">Merge</option></select></span></div>
+    </details>
+
+    <details>
+      <summary>Shortcuts</summary>
+      <ul class="keys">
+        <li>LMB / RMB · foreground / background colour</li>
+        <li>Shift · straight line (H/V/45°), square/filled shape</li>
+        <li>Alt+drag · eyedropper · Space+drag · pan</li>
+        <li>Wheel · zoom · Wheel over page dots · switch frame</li>
+        <li>Space / middle mouse · pan · [ / ] · FG colour</li>
+        <li>← / → · frame/page · Ctrl+Z / Ctrl+Y · Undo/Redo</li>
+        <li>Ctrl+S · Server Save · Ctrl+O · Import</li>
+        <li>Shift+T · tiled mode</li>
+      </ul>
+      <p id="undoInfo" class="undo-info"></p>
+    </details>
+  </aside>
+
+  <main id="stage">
+    <div id="toolbar">
+      <button id="btnPrev" title="Previous frame/page (←)">◀</button>
+      <span id="frameLabel">Frame 1 / 1</span>
+      <button id="btnNext" title="Next frame/page (→)">▶</button>
+      <button id="btnAddFrame" title="Duplicate current frame/page">+ Frame</button>
+      <button id="btnDelFrame" title="Delete current frame/page">− Frame</button>
+      <span id="pageDots" class="pagedots" title="Click or scroll to switch frame/page"></span>
+      <span class="spacer"></span>
+      <span id="zoomLabel">Zoom 3.0×</span>
+      <label title="GIF frame delay">GIF <input id="gifDelay" type="number" min="2" max="255" value="10"> cs</label>
+      <button id="btnOnion" title="Toggle onion skin">Onion</button>
+      <button id="btnPreview" title="Animation preview">Preview</button>
+      <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+      <button id="btnFit" title="Fit to viewport">Fit</button>
+      <button id="btnRepair" title="Repair C64 colour clashes" hidden>Repair Clash</button>
+    </div>
+    <div id="viewport">
+      <canvas id="canvas" width="320" height="200"></canvas>
+      <canvas id="onionCanvas" hidden></canvas>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div id="timeline" class="timeline" title="Frame strip — click to select, double-click thumbnail to duplicate"></div>
+  </main>
+</div>
+
+<div id="previewModal" class="modal" hidden>
+  <div class="modalbox">
+    <div class="modalhead"><b>Animation Preview</b><span id="previewFrameInfo"></span><button id="previewClose">✕</button></div>
+    <canvas id="previewCanvas" width="320" height="200"></canvas>
+    <div class="modalfoot"><button id="previewPlayPause">Pause</button><label>Delay <input id="previewDelay" type="number" min="2" max="255" value="10"> cs</label><button id="previewDownload">Save GIF</button></div>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*,.iff,.ilbm,.anim,.kla" hidden>
+<script src="lib/amiga-data.js?v=1"></script>
+<script src="lib/amiga-engine.js?v=1"></script>
+<script src="lib/c64-data.js?v=1"></script>
+<script src="lib/c64-engine.js?v=1"></script>
+<script src="lib/gif.js?v=1"></script>
+<script src="js/collab.js?v=1"></script>
+<script src="js/extras.js?v=1"></script>
+<script src="js/app.js?v=2"></script>
+</body>
+</html>

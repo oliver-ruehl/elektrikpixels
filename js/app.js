@@ -1,0 +1,1187 @@
+/* ElektrikPixels — unified Amiga + C64 pixel studio.
+ * Reuses LAEngine (Amiga) and MPEngine (C64) unmodified via a thin mode adapter;
+ * adds a shared timeline, layers, tiled drawing, onion skin and collab.
+ */
+(function () {
+'use strict';
+const A = window.LAEngine, AD = window.LA_DATA;
+const C = window.MPEngine, CD = window.MP_PALETTES, CP = window.MP_PATTERNS;
+const $ = id => document.getElementById(id);
+const W = 320, H = 200, SIZE = W * H;
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const imageData = ctx.createImageData(W, H);
+
+let mode = 'amiga';
+let engA = new A.Engine();
+let engC = new C.Engine();
+const eng = () => mode === 'amiga' ? engA : engC;
+let zoom = 3, camX = 0, camY = 0, fitMode = true;
+let drawing = false, rightBtn = false, panning = false, spaceDown = false;
+let shiftDown = false, altDown = false, ctrlDown = false;
+let dragX0 = 0, dragY0 = 0, dragX1 = 0, dragY1 = 0, dragActive = false;
+let anchorX = 0, anchorY = 0;
+let polyPts = [], curvePts = [], curveCtrl = null, grabMarquee = null;
+let activeTool = 'draw';
+let previewTimer = null, previewIdx = 0, previewPlaying = false;
+let layers = [], activeLayer = 0;   /* shared overlay layers (indexed 0 = base) */
+let tileMode = false;
+let onionPrev = 1, onionNext = 0, onionStyle = 'tint';
+let lastCursor = null;
+
+/* ---------- helpers ---------- */
+function toast(msg) { $('status').textContent = msg; }
+function b64enc(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function b64dec(b64) {
+  const s = atob(b64), out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function aspectX() {
+  if (mode === 'c64') return $('chkAspect').checked ? 1.2 : 1;
+  if (!engA.aspect) return 1;
+  const m = AD.SCREEN_MODES.find(s => (s.camg & 0x00070000) === (engA.camg & 0x00070000));
+  return m ? Math.max(0.25, Math.min(4, m.aspect / 0.909090909090909)) : 1;
+}
+function dispW() { return canvas.width * zoom * aspectX(); }
+function dispH() { return canvas.height * zoom; }
+
+/* ---------- mode adapter ---------- */
+function frameCount() { return mode === 'amiga' ? engA.frames.length : C.PAGES; }
+function frameIndex() { return mode === 'amiga' ? engA.frame : engC.page; }
+function setFrameIndex(n) {
+  n = Math.max(0, Math.min(frameCount() - 1, n));
+  if (mode === 'amiga') engA.frame = n; else engC.page = n;
+  if (window.EPCollab) window.EPCollab.modeChanged();
+  render();
+}
+function activePix() {
+  return mode === 'amiga' ? engA.current.pix : null;
+}
+function paletteRGB() {
+  if (mode === 'amiga') return engA.pal;
+  return (CD[engC.palette] || CD[0]).rgb;
+}
+function palLen() { return mode === 'amiga' ? 1 << engA.nPlanes : 16; }
+function fgColor() { return eng().fg; }
+function bkColor() { return mode === 'amiga' ? engA.bk : engC.bk; }
+function setFG(c) { eng().fg = c & (palLen() - 1); refreshPalette(); }
+function setBK(c) {
+  if (mode === 'amiga') engA.bk = c & (palLen() - 1);
+  else engC.bk = c & 15;
+  refreshPalette();
+}
+function renderRGBAForFrame(fi) {
+  if (mode === 'amiga') {
+    const f = engA.frames[fi] || engA.current;
+    return A.renderRGBA(f.pix, f.w, f.h, engA.pal);
+  }
+  const pg = engC.pages[fi] || engC.current;
+  return C.renderRGBA(pg, engC.palette, engC.colorClashView, engC.ditherTransparency);
+}
+/* Normalized drawing entry points for both engines */
+function beginEdit() { eng().begin(); }
+function commitEdit() { eng().commit(); }
+function putPixel(x, y, right) {
+  if (mode === 'amiga') engA.put(x, y, right ? engA.bk : engA.fg);
+  else engC.applyPixel(x, y, right, tileDitherOn(x, y));
+}
+function tileDitherOn(x, y) {
+  if (engC.activePattern === 0) return false;
+  const pat = CP[engC.activePattern] || CP[0];
+  return ((pat[y % 8] >> (7 - (x % 8))) & 1) !== 0;
+}
+function stampAt(x, y, right) {
+  if (mode === 'amiga') engA.stamp(x, y, right ? engA.bk : engA.fg);
+  else engC.stamp(x, y, right);
+}
+function drawLine(x0, y0, x1, y1, right) {
+  if (mode === 'amiga') {
+    const col = right ? engA.bk : engA.fg;
+    engA.line(x0, y0, x1, y1, col, parseInt($('lineStep').value, 10));
+  } else engC.line(x0, y0, x1, y1, right);
+}
+function drawRect(x0, y0, x1, y1, right, filled) {
+  if (mode === 'amiga') engA.rect(x0, y0, x1, y1, right ? engA.bk : engA.fg, filled);
+  else engC.rect(x0, y0, x1, y1, right, filled);
+}
+function drawCircle(cx, cy, x1, y1, right, filled) {
+  if (mode === 'amiga') {
+    const r = Math.round(Math.hypot(x1 - cx, y1 - cy));
+    engA.circle(cx, cy, r, right ? engA.bk : engA.fg, filled);
+  } else {
+    const r = Math.round(Math.hypot(x1 - cx, y1 - cy));
+    engC.circle(cx, cy, r, right, filled);
+  }
+}
+function fillAt(x, y, right) {
+  if (mode === 'amiga') engA.fillAt(x, y, right ? engA.bk : engA.fg);
+  else engC.floodFill(x, y, right);
+}
+function doUndo() {
+  if (eng().undo()) { toast('Undo'); render(); refreshUI(); }
+}
+function doRedo() {
+  if (eng().redo()) { toast('Redo'); render(); refreshUI(); }
+}
+function clearCurrent() {
+  beginEdit();
+  if (mode === 'amiga') engA.current.pix.fill(engA.bk);
+  else { engC.current.c.fill(engC.bk | (engC.bk << 4)); engC.current.d.fill(0); }
+  commitEdit(); render(); refreshUI(); toast('Frame cleared');
+}
+function newBlankFrame() {
+  if (mode === 'amiga') {
+    if (!engA.addFrame(false)) return;
+    engA.current.pix.fill(engA.bk);
+  } else {
+    engC.loadPage(C.newPage());
+  }
+  if (window.EPCollab) window.EPCollab.modeChanged();
+  render(); refreshUI();
+}
+function duplicateFrame() {
+  if (mode === 'amiga') {
+    if (!engA.addFrame(true)) return;
+    engA.current.pix.set(engA.frames[Math.max(0, engA.frame - 1)].pix);
+  } else {
+    const pg = C.clonePage(engC.current);
+    engC.loadPage(pg);
+  }
+  if (window.EPCollab) window.EPCollab.modeChanged();
+  render(); refreshUI(); toast('Frame duplicated');
+}
+function deleteFrame() {
+  if (frameCount() <= 1) return;
+  if (mode === 'amiga') engA.deleteFrame();
+  else { engC.page = Math.max(0, engC.page - 1); engC.loadPage(C.newPage()); }
+  if (window.EPCollab) window.EPCollab.modeChanged();
+  render(); refreshUI();
+}
+function beforeSnapshot() {
+  if (mode === 'amiga') return engA.before ? new Uint8Array(engA.before.pix) : null;
+  return engC.beforeSnapshot ? new Uint8Array(engC.beforeSnapshot.c) : null;
+}
+function restoreBefore() {
+  if (mode === 'amiga') { if (engA.before) engA.current.pix.set(engA.before.pix); }
+  else if (engC.beforeSnapshot) engC.restoreSnapshot();
+  render();
+}
+
+/* ---------- shared overlay layers (LibreSprite-inspired) ---------- */
+function newLayer(name) {
+  return { name: name || ('Layer ' + (layers.length + 1)), visible: true, locked: false, pix: new Uint8Array(SIZE), used: false };
+}
+function resetLayers() { layers = [newLayer('Background')]; activeLayer = 0; refreshLayers(); }
+function activeOverlayLayer() {
+  const l = layers[activeLayer];
+  return (l && l.visible && !l.locked && activeLayer > 0) ? l : null;
+}
+function refreshLayers() {
+  const box = $('layers');
+  box.innerHTML = '';
+  layers.forEach((l, i) => {
+    const row = document.createElement('div');
+    row.className = 'layer' + (i === activeLayer ? ' active' : '');
+    row.innerHTML = `<input type="checkbox" ${l.visible ? 'checked' : ''} title="Visible">` +
+      `<span class="lname">${l.name}</span>` +
+      `<button class="lvis" title="Toggle lock">${l.locked ? '🔒' : '·'}</button>`;
+    row.onclick = e => {
+      if (e.target.tagName === 'INPUT') { l.visible = e.target.checked; render(); return; }
+      if (e.target.classList.contains('lvis')) { l.locked = !l.locked; refreshLayers(); return; }
+      activeLayer = i; refreshLayers();
+    };
+    box.appendChild(row);
+  });
+}
+/* Drawing on a transparent overlay layer writes indices 1..N; composited over base in render */
+function overlayPut(x, y, col) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  const l = activeOverlayLayer();
+  if (!l) return;
+  if (tileMode) { TILE_OFFSETS.forEach(([dx, dy]) => { l.pix[((y + dy + H) % H) * W + ((x + dx + W) % W)] = col; l.used = true; }); }
+  else { l.pix[y * W + x] = col; l.used = true; }
+}
+const TILE_OFFSETS = [[0,0], [-W,0], [W,0], [0,-H], [0,H], [-W,-H], [W,-H], [-W,H], [W,H]];
+
+/* ---------- rendering ---------- */
+function render() {
+  const rgba = renderRGBAForFrame(frameIndex());
+  if (onionPrev > 0 || onionNext > 0) {
+    const prevIdx = frameIndex() - 1, nextIdx = frameIndex() + 1;
+    const layersOnion = [];
+    if (onionPrev > 0 && prevIdx >= 0) layersOnion.push([renderRGBAForFrame(prevIdx), 0.35, 'prev']);
+    if (onionNext > 0 && nextIdx < frameCount()) layersOnion.push([renderRGBAForFrame(nextIdx), 0.25, 'next']);
+    if (layersOnion.length) {
+      const dst = imageData.data;
+      for (let i = 0; i < SIZE; i++) {
+        let r = rgba[i*4], g = rgba[i*4+1], b = rgba[i*4+2], a = rgba[i*4+3];
+        for (const [src, op, kind] of layersOnion) {
+          const sa = (src[i*4+3] / 255) * op;
+          if (sa <= 0) continue;
+          let sr = src[i*4], sg = src[i*4+1], sb = src[i*4+2];
+          if (onionStyle === 'tint') {
+            if (kind === 'prev') { sr = Math.min(255, sr * 0.5 + 255 * 0.5); sg *= 0.4; sb *= 0.4; }
+            else { sb = Math.min(255, sb * 0.5 + 255 * 0.5); sr *= 0.4; sg *= 0.4; }
+          }
+          r = Math.round(r * (1 - sa) + sr * sa);
+          g = Math.round(g * (1 - sa) + sg * sa);
+          b = Math.round(b * (1 - sa) + sb * sa);
+          a = 255;
+        }
+        dst[i*4] = r; dst[i*4+1] = g; dst[i*4+2] = b; dst[i*4+3] = a;
+      }
+      ctx.putImageData(imageData, 0, 0);
+    } else ctx.putImageData(new ImageData(rgba, W, H), 0, 0);
+  } else ctx.putImageData(new ImageData(rgba, W, H), 0, 0);
+
+  /* Composite visible overlay layers */
+  const pal = paletteRGB();
+  for (const l of layers) {
+    if (!l.visible || !l.used || l === layers[0]) continue;
+    const img = ctx.getImageData(0, 0, W, H);
+    for (let i = 0; i < SIZE; i++) {
+      const idx = l.pix[i];
+      if (!idx) continue;
+      const rgb = pal[idx % pal.length] || [255, 255, 255];
+      img.data[i*4] = rgb[0]; img.data[i*4+1] = rgb[1]; img.data[i*4+2] = rgb[2]; img.data[i*4+3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  canvas.style.width = dispW() + 'px'; canvas.style.height = dispH() + 'px';
+  canvas.style.left = camX + 'px'; canvas.style.top = camY + 'px';
+  const ov = ensureOverlay();
+  ov.style.width = dispW() + 'px'; ov.style.height = dispH() + 'px';
+  ov.style.left = camX + 'px'; ov.style.top = camY + 'px';
+  drawOverlay();
+  $('zoomLabel').textContent = `Zoom ${zoom.toFixed(1)}×`;
+  $('frameLabel').textContent = `${mode === 'amiga' ? 'Frame' : 'Page'} ${frameIndex() + 1} / ${frameCount()}`;
+  $('undoInfo').textContent = `Undo: ${eng().undoStack.length} · Redo: ${eng().redoStack.length} · ${canvas.width}×${canvas.height} · ${palLen()} colours`;
+  refreshTimeline();
+}
+function ensureOverlay() {
+  let ov = $('overlay');
+  const nw = Math.max(1, Math.round(dispW())), nh = Math.max(1, Math.round(dispH()));
+  if (ov.width !== nw || ov.height !== nh) { ov.width = nw; ov.height = nh; }
+  ov.style.cssText = 'position:absolute;pointer-events:none;image-rendering:pixelated;z-index:2';
+  return ov;
+}
+function drawOverlay() {
+  const ov = ensureOverlay(), octx = ov.getContext('2d');
+  const sx = zoom * aspectX(), sy = zoom;
+  octx.clearRect(0, 0, ov.width, ov.height);
+  octx.save();
+  octx.scale(sx, sy);
+  if ($('chkGrid').checked && zoom >= 3) {
+    const gw = mode === 'c64' && $('chkCell').checked ? 8 : 16;
+    octx.strokeStyle = 'rgba(255,255,255,.22)'; octx.lineWidth = 1 / zoom;
+    for (let x = 0; x <= W; x += gw) { octx.beginPath(); octx.moveTo(x + 0.5 / zoom, 0); octx.lineTo(x + 0.5 / zoom, H); octx.stroke(); }
+    for (let y = 0; y <= H; y += gw) { octx.beginPath(); octx.moveTo(0, y + 0.5 / zoom); octx.lineTo(W, y + 0.5 / zoom); octx.stroke(); }
+  }
+  if (grabMarquee) {
+    const ax = Math.min(grabMarquee.x0, grabMarquee.x1), ay = Math.min(grabMarquee.y0, grabMarquee.y1);
+    const bw = Math.abs(grabMarquee.x1 - grabMarquee.x0) + 1, bh = Math.abs(grabMarquee.y1 - grabMarquee.y0) + 1;
+    octx.fillStyle = 'rgba(112,192,255,.18)'; octx.fillRect(ax, ay, bw, bh);
+    octx.strokeStyle = '#fff'; octx.lineWidth = 1 / zoom;
+    octx.setLineDash([4 / zoom, 3 / zoom]); octx.strokeRect(ax, ay, bw, bh); octx.setLineDash([]);
+    octx.fillStyle = '#ffb84d'; octx.font = `${Math.max(9, 11 / zoom)}px monospace`;
+    octx.fillText(`${bw}×${bh}`, ax, Math.max(10 / zoom, ay - 3 / zoom));
+  }
+  octx.restore();
+  if (window.EPCollab) window.EPCollab.drawCursors(octx, zoom * aspectX());
+}
+function refreshTimeline() {
+  const box = $('timeline');
+  if (box.childElementCount !== frameCount()) {
+    box.innerHTML = '';
+    for (let i = 0; i < frameCount(); i++) {
+      const c = document.createElement('canvas');
+      c.width = 48; c.height = 30; c.className = 'thumb';
+      c.onclick = () => setFrameIndex(i);
+      c.ondblclick = () => { setFrameIndex(i); duplicateFrame(); };
+      box.appendChild(c);
+    }
+  }
+  const pal = paletteRGB();
+  Array.from(box.children).forEach((c, i) => {
+    c.classList.toggle('active', i === frameIndex());
+    const rgba = (i === frameIndex()) ? null : renderRGBAForFrame(i);
+    const g = c.getContext('2d');
+    if (rgba) {
+      const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
+      tmp.getContext('2d').putImageData(new ImageData(rgba, W, H), 0, 0);
+      g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, 48, 30);
+    } else {
+      const cur = ctx.getImageData(0, 0, W, H);
+      const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
+      tmp.getContext('2d').putImageData(cur, 0, 0);
+      g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, 48, 30);
+    }
+  });
+  const dots = $('pageDots');
+  if (dots.childElementCount !== frameCount()) {
+    dots.innerHTML = '';
+    for (let i = 0; i < frameCount(); i++) {
+      const d = document.createElement('i');
+      d.onclick = () => setFrameIndex(i);
+      dots.appendChild(d);
+    }
+  }
+  Array.from(dots.children).forEach((d, i) => d.className = (i === frameIndex() ? 'active' : ''));
+}
+
+/* ---------- palette & UI refresh ---------- */
+function refreshPalette() {
+  const box = $('palette'), n = palLen(), pal = paletteRGB();
+  box.innerHTML = '';
+  box.style.gridTemplateColumns = `repeat(${n > 32 ? 16 : 8}, 1fr)`;
+  for (let i = 0; i < n; i++) {
+    const [r, g, b] = pal[i] || [0, 0, 0];
+    const s = document.createElement('button');
+    s.className = 'swatch' + (i === fgColor() ? ' fg' : '') + (i === bkColor() ? ' bk' : '');
+    s.style.background = `rgb(${r},${g},${b})`;
+    s.title = `Colour ${i}`;
+    s.onclick = e => { if (e.ctrlKey || e.metaKey) setBK(i); else setFG(i); };
+    box.appendChild(s);
+  }
+  const fc = pal[fgColor()] || [0,0,0], bc = pal[bkColor()] || [0,0,0];
+  $('fgSwatch').style.background = `rgb(${fc.join(',')})`;
+  $('bkSwatch').style.background = `rgb(${bc.join(',')})`;
+  $('palEditor').value = '#' + fc.map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function refreshUI() {
+  $('modeAmiga').classList.toggle('active', mode === 'amiga');
+  $('modeC64').classList.toggle('active', mode === 'c64');
+  $('amigaScreenRow').hidden = mode !== 'amiga';
+  $('amigaColorsRow').hidden = mode !== 'amiga';
+  $('amigaOptions').hidden = mode !== 'amiga';
+  const c64AspectRow = $('c64AspectRow'); if (c64AspectRow) c64AspectRow.hidden = mode !== 'c64';
+  $('c64Options').hidden = mode !== 'c64';
+  $('c64Checks').hidden = mode !== 'c64';
+  $('btnRepair').hidden = mode !== 'c64';
+  $('tagline').textContent = mode === 'amiga'
+    ? 'Amiga OCS/ECS/AGA · 2–256 colours · IFF/ILBM/ANIM'
+    : 'Commodore 64 VIC-II · 16 colours + dither · Koala .kla';
+
+  const sel = $('paletteSel');
+  sel.innerHTML = '';
+  if (mode === 'amiga') {
+    AD.PALETTES.forEach(p => sel.add(new Option(p.name, p.name)));
+    sel.value = AD.PALETTES[engA.paletteIdx] ? AD.PALETTES[engA.paletteIdx].name : AD.PALETTES[0].name;
+  } else {
+    CD.forEach((p, i) => sel.add(new Option(p.name, String(i))));
+    sel.value = String(engC.palette);
+  }
+  $('brushSize').max = mode === 'amiga' ? '16' : '128';
+  $('brushSize').value = String(eng().brushSize);
+  $('sizeOut').textContent = String(eng().brushSize);
+  $('lineStep').value = String($('lineStep').value || 1);
+  $('chkAspect').checked = $('chkAspect').checked;
+  $('chkOnion').checked = $('chkOnion').checked;
+  $('chkTile').checked = tileMode;
+
+  /* tools */
+  const tools = mode === 'amiga'
+    ? [['Dot','s'],['Draw','d'],['Line','v'],['Curve','q'],['Fill','f'],['Rectangle','r'],['Circle','c'],['Ellipse','e'],['Polygon','w'],['Grab Brush','b'],['Text','t']]
+    : [['Pixel','p'],['Line','l'],['Rect','r'],['Circle','e'],['Fill','f'],['Grab','g']];
+  if (!tools.some(t => t[0].toLowerCase() === activeTool)) activeTool = tools[0][0].toLowerCase();
+  const tbox = $('tools'); tbox.innerHTML = '';
+  tools.forEach(([name, key]) => {
+    const b = document.createElement('button');
+    b.textContent = name; b.className = 'tool' + (activeTool === name.toLowerCase() ? ' active' : '');
+    b.title = `${name} (${key.toUpperCase()})`;
+    b.onclick = () => setTool(name.toLowerCase());
+    tbox.appendChild(b);
+  });
+  refreshPatterns(); refreshSlots(); refreshPalette(); refreshLayers(); render();
+}
+function setTool(name) { activeTool = name; cancelPolygon(); cancelCurve(); grabMarquee = null; refreshUI(); }
+function refreshPatterns() {
+  const box = $('patterns'); box.innerHTML = '';
+  const pats = mode === 'amiga' ? AD.PATTERNS : CP;
+  const pal = paletteRGB();
+  pats.forEach((rows, idx) => {
+    const c = document.createElement('canvas'); c.width = 24; c.height = 24;
+    c.className = 'pat' + ((mode === 'amiga' ? engA.pattern : engC.activePattern) === idx ? ' active' : '');
+    const g = c.getContext('2d');
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const on = mode === 'amiga' ? ((rows[y] >> (7 - x)) & 1) : ((rows[y] >> (7 - x)) & 1);
+      g.fillStyle = on ? `rgb(${pal[fgColor()].join(',')})` : `rgb(${pal[bkColor()].join(',')})`;
+      g.fillRect(x * 3, y * 3, 3, 3);
+    }
+    c.onclick = () => {
+      if (mode === 'amiga') engA.pattern = idx; else engC.activePattern = idx;
+      refreshPatterns();
+    };
+    box.appendChild(c);
+  });
+}
+function refreshSlots() {
+  const box = $('slots'); box.innerHTML = '';
+  if (mode !== 'c64') { box.hidden = true; $('btnClearBrush').hidden = true; return; }
+  box.hidden = false; $('btnClearBrush').hidden = false;
+  for (let i = 0; i < C.BRUSH_SLOTS; i++) {
+    const b = document.createElement('button');
+    b.className = (engC.activeBrushSlot === i ? 'active' : '') + (engC.brushes[i] ? ' has' : '');
+    b.textContent = String(i + 1);
+    b.title = `Brush slot ${i + 1} — click select, Alt+click store`;
+    b.onclick = e => { if (e.altKey) engC.storeBrushSlot(i); else engC.activeBrushSlot = engC.activeBrushSlot === i ? -1 : i; refreshSlots(); };
+    box.appendChild(b);
+  }
+}
+
+/* ---------- pointer input ---------- */
+function screenToCanvas(sx, sy) {
+  const ax = aspectX();
+  const x = Math.floor((sx - camX) / (zoom * ax)), y = Math.floor((sy - camY) / zoom);
+  return { x, y, inside: x >= 0 && x < W && y >= 0 && y < H };
+}
+function pointerToViewport(e) {
+  const r = $('viewport').getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function snapStraight(x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0, ax = Math.abs(dx), ay = Math.abs(dy);
+  if (ax > 2 * ay) return [x1, y0];
+  if (ay > 2 * ax) return [x0, y1];
+  const d = Math.round((ax + ay) / 2), sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
+  return [x0 + d * sx, y0 + d * sy];
+}
+function cancelPolygon() { polyPts = []; if (engA.before) { engA.current.pix.set(engA.before.pix); engA.before = null; } }
+function cancelCurve() { curvePts = []; curveCtrl = null; if (engA.before) { engA.current.pix.set(engA.before.pix); engA.before = null; } }
+function applyPoint(x, y) {
+  const layer = activeOverlayLayer();
+  if (layer) {
+    const col = rightBtn ? bkColor() : fgColor();
+    overlayPut(x, y, col);
+    if (tileMode && activeTool !== 'fill') for (const [dx, dy] of TILE_OFFSETS) overlayPut(x + dx, y + dy, col);
+  } else if (tileMode && activeTool === 'draw') {
+    for (const [dx, dy] of TILE_OFFSETS) stampAt(x + dx, y + dy, rightBtn);
+  } else {
+    if (activeTool === 'fill' || activeTool === 'flood') fillAt(x, y, rightBtn);
+    else stampAt(x, y, rightBtn);
+  }
+  render();
+}
+$('viewport').addEventListener('contextmenu', e => e.preventDefault());
+$('viewport').addEventListener('pointerdown', e => {
+  $('viewport').setPointerCapture(e.pointerId);
+  const v = pointerToViewport(e);
+  if (e.button === 1 || spaceDown) {
+    panning = true; lastPanX = e.clientX; lastPanY = e.clientY; return;
+  }
+  rightBtn = e.button === 2;
+  const p = screenToCanvas(v.x, v.y);
+  if (!p.inside) return;
+  if (altDown && mode === 'amiga') { /* eyedropper */ setFG(engA.current.pix[p.y * W + p.x]); return; }
+  drawing = true; dragX0 = dragX1 = p.x; dragY0 = dragY1 = p.y;
+  anchorX = p.x; anchorY = p.y;
+  const filled = $('chkFilled').checked || shiftDown;
+  beginEdit();
+  if (activeTool === 'draw' || activeTool === 'pixel' || activeTool === 'dot' || activeTool === 'line') {
+    dragActive = true;
+    if (tileMode && mode === 'amiga') {
+      /* wrap across canvas edges */
+      for (const [dx, dy] of TILE_OFFSETS) applyPoint(p.x + dx, p.y + dy);
+    } else applyPoint(p.x, p.y);
+  } else if (activeTool === 'fill' || activeTool === 'flood') {
+    fillAt(p.x, p.y, rightBtn); dragActive = false;
+  } else if (activeTool === 'rect' || activeTool === 'circle') {
+    dragActive = true;
+  } else if (activeTool === 'curve' && mode === 'amiga') {
+    if (!curvePts.length) { curvePts = [[p.x, p.y]]; toast('Curve: click end point'); }
+    else if (curvePts.length === 1) { curvePts.push([p.x, p.y]); toast('Curve: move/drag to bend, then click to finish'); }
+    else {
+      const col = rightBtn ? engA.bk : engA.fg;
+      engA.quadCurve(curvePts[0], curveCtrl || [(curvePts[0][0]+curvePts[1][0])/2,(curvePts[0][1]+curvePts[1][1])/2], curvePts[1], col, 1);
+      engA.commit(); curvePts = []; curveCtrl = null;
+    }
+  } else if (activeTool === 'poly' && mode === 'amiga') {
+    if (!polyPts.length) { engA.begin(); polyPts = [[p.x, p.y]]; }
+    else polyPts.push([p.x, p.y]);
+  } else if (activeTool === 'brush' || activeTool === 'grab') {
+    if (mode === 'amiga') { grabMarquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; dragActive = true; }
+    else { /* C64 grab tool */ dragActive = true; }
+  } else if (activeTool === 'text' && mode === 'amiga') {
+    const txt = prompt('Text (uppercase):');
+    if (txt) {
+      const col = rightBtn ? engA.bk : engA.fg;
+      engA.text(p.x, p.y, txt.toUpperCase(), col);
+    }
+    dragActive = false;
+  } else dragActive = true;
+  render();
+});
+let lastPanX = 0, lastPanY = 0;
+$('viewport').addEventListener('pointermove', e => {
+  if (panning) { camX += e.clientX - lastPanX; camY += e.clientY - lastPanY; lastPanX = e.clientX; lastPanY = e.clientY; render(); return; }
+  const v = pointerToViewport(e), p = screenToCanvas(v.x, v.y);
+  if (p.inside) {
+    lastCursor = p;
+    if (window.EPCollab) window.EPCollab.onCursor(p.x, p.y, fgColor());
+  }
+  if (!drawing || !p.inside) return;
+  dragX1 = p.x; dragY1 = p.y;
+  const filled = $('chkFilled').checked || shiftDown;
+  if (activeTool === 'curve' && curvePts.length === 2 && mode === 'amiga') {
+    const [p0, p2] = curvePts;
+    curveCtrl = [(p0[0] + p2[0]) / 2 + 2 * (p.x - (p0[0] + p2[0]) / 2),
+                 (p0[1] + p2[1]) / 2 + 2 * (p.y - (p0[1] + p2[1]) / 2)];
+    const col = rightBtn ? engA.bk : engA.fg;
+    engA.current.pix.set(engA.before.pix);
+    engA.quadCurve(p0, curveCtrl, p2, col, 1);
+    render(); return;
+  }
+  if (activeTool === 'poly' && polyPts.length && mode === 'amiga') {
+    const col = rightBtn ? engA.bk : engA.fg;
+    engA.current.pix.set(engA.before.pix);
+    engA.polygon(polyPts.concat([[p.x, p.y]]), col, filled);
+    render(); return;
+  }
+  if (activeTool === 'brush' || activeTool === 'grab') {
+    if (grabMarquee) { grabMarquee.x1 = p.x; grabMarquee.y1 = p.y; render(); }
+    return;
+  }
+  if (dragActive && ['draw','pixel','dot','line'].includes(activeTool)) {
+    let x = p.x, y = p.y;
+    if (shiftDown && eng().before) [x, y] = snapStraight(anchorX, anchorY, x, y);
+    if (mode === 'amiga' && engA.before) {
+      engA.current.pix.set(engA.before.pix);
+      drawLine(anchorX, anchorY, x, y, rightBtn);
+      if (tileMode) for (const [dx, dy] of TILE_OFFSETS) drawLine(anchorX + dx, anchorY + dy, x + dx, y + dy, rightBtn);
+    } else if (mode === 'c64') {
+      engC.restoreSnapshot();
+      drawLine(anchorX, anchorY, x, y, rightBtn);
+    }
+    dragX1 = x; dragY1 = y; render(); return;
+  }
+  if (dragActive && ['rect','circle'].includes(activeTool)) {
+    if (mode === 'amiga' && engA.before) { engA.current.pix.set(engA.before.pix); }
+    else if (mode === 'c64') engC.restoreSnapshot();
+    let x1 = p.x, y1 = p.y;
+    if (shiftDown) {
+      if (activeTool === 'rect') { const s = Math.max(Math.abs(x1 - dragX0), Math.abs(y1 - dragY0)); x1 = dragX0 + Math.sign(x1 - dragX0 || 1) * s; y1 = dragY0 + Math.sign(y1 - dragY0 || 1) * s; }
+      else { const r = Math.round(Math.hypot(x1 - dragX0, y1 - dragY0)); x1 = dragX0 + r; y1 = dragY0; }
+    }
+    if (activeTool === 'rect') drawRect(dragX0, dragY0, x1, y1, rightBtn, filled);
+    else drawCircle(dragX0, dragY0, x1, y1, rightBtn, filled);
+    render();
+  }
+});
+$('viewport').addEventListener('pointerup', e => {
+  if (panning) { panning = false; return; }
+  if (!drawing) return;
+  drawing = false;
+  if (activeTool === 'brush' || activeTool === 'grab') {
+    if (grabMarquee) {
+      const ax = Math.min(grabMarquee.x0, grabMarquee.x1), bx = Math.max(grabMarquee.x0, grabMarquee.x1);
+      const ay = Math.min(grabMarquee.y0, grabMarquee.y1), by = Math.max(grabMarquee.y0, grabMarquee.y1);
+      if (mode === 'amiga' && (bx - ax >= 1 || by - ay >= 1)) {
+        const b = engA.grabBrush(ax, ay, bx, by);
+        engA.brushSize = 1; engA.sizeBrush = false;
+        $('brushSel').value = 'custom'; $('brushSize').value = '1'; $('sizeOut').textContent = '1';
+        toast(`Brush grabbed: ${b.w}×${b.h}`);
+      } else if (mode === 'c64') {
+        engC.grabBrush(ax, ay, bx, by); toast('Brush grabbed');
+      }
+      grabMarquee = null;
+    }
+  } else if (activeTool === 'poly' && polyPts.length >= 3 && mode === 'amiga') {
+    engA.polygon(polyPts, rightBtn ? engA.bk : engA.fg, $('chkFilled').checked || shiftDown);
+    polyPts = [];
+  } else {
+    commitEdit();
+  }
+  render(); refreshUI();
+});
+$('viewport').addEventListener('wheel', e => {
+  e.preventDefault();
+  if (fitMode) { fitMode = false; }
+  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+  zoom = Math.max(0.5, Math.min(16, zoom * factor));
+  render();
+}, { passive: false });
+
+/* ---------- server persistence, owner tokens, sharing ---------- */
+const OWNER_KEY = 'elektrikpixels_owner', SAVES_KEY = 'elektrikpixels_saves';
+function ownerToken() {
+  let t;
+  try { t = localStorage.getItem(OWNER_KEY); } catch (e) {}
+  if (!t || !/^[0-9a-f]{32,128}$/i.test(t)) {
+    const b = new Uint8Array(32); if (crypto.getRandomValues) crypto.getRandomValues(b);
+    t = Array.from(b, v => v.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem(OWNER_KEY, t); } catch (e) {}
+  }
+  return t;
+}
+function getMySaves() {
+  try { const a = JSON.parse(localStorage.getItem(SAVES_KEY) || '[]'); return Array.isArray(a) ? a : []; }
+  catch (e) { return []; }
+}
+function rememberSave(id) {
+  const list = getMySaves().filter(s => s && s.id !== id);
+  list.unshift({ id, created: new Date().toISOString(), mode });
+  try { localStorage.setItem(SAVES_KEY, JSON.stringify(list.slice(0, 50))); } catch (e) {}
+  refreshSaveList();
+}
+function refreshSaveList() {
+  const sel = $('saveList'); if (!sel) return;
+  sel.innerHTML = '<option value="">My Saves…</option>';
+  for (const s of getMySaves())
+    sel.add(new Option(s.id + ' · ' + (s.mode || '?') + (s.created ? ' · ' + s.created.slice(0, 16).replace('T', ' ') : ''), s.id));
+}
+function nativeBytes() {
+  return mode === 'amiga'
+    ? A.saveIFF(engA.w, engA.h, engA.current.pix, engA.pal, engA.nPlanes, engA.camg, engA.bk, null)
+    : C.saveKla(engC.current);
+}
+async function serverSave(shareOnly) {
+  try {
+    const payload = {
+      share: b64enc(nativeBytes()), mode, palette: mode === 'amiga' ? engA.paletteIdx : engC.palette,
+      owner: ownerToken(), title: document.title
+    };
+    const r = await fetch('api.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const j = await r.json();
+    if (!r.ok || !j.id) throw new Error(j.error || 'save failed');
+    rememberSave(j.id);
+    const url = new URL(location.href);
+    url.searchParams.set('id', j.id);
+    history.replaceState(null, '', url.pathname + url.search);
+    if (!shareOnly) toast('Saved with ID ' + j.id);
+    return url.toString();
+  } catch (e) { toast('Server save failed: ' + e.message); }
+}
+async function createShareLink() {
+  const link = await serverSave(true);
+  if (!link) return;
+  try { await navigator.clipboard.writeText(link); toast('Share link copied: ' + link); }
+  catch (e) { toast('Share link: ' + link); }
+}
+async function deleteShared(id) {
+  if (!confirm('Delete saved artwork ' + id + ' from the server?')) return;
+  try {
+    const r = await fetch('api.php', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ delete: id, owner: ownerToken() }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'delete failed');
+    try { localStorage.setItem(SAVES_KEY, JSON.stringify(getMySaves().filter(s => s.id !== id))); } catch (e) {}
+    refreshSaveList(); toast('Deleted save ' + id);
+  } catch (e) { toast('Delete failed: ' + e.message); }
+}
+async function loadShared(id) {
+  try {
+    const r = await fetch('api.php?share=' + encodeURIComponent(id) + '&owner=' + encodeURIComponent(ownerToken()), { cache: 'no-store' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'not_found');
+    const bytes = b64dec(j.data);
+    const targetMode = j.mode === 'c64' ? 'c64' : 'amiga';
+    if (targetMode !== mode) switchMode(targetMode, true);
+    if (targetMode === 'amiga') {
+      const form = A.loadIFF(bytes);
+      engA.begin(); engA.w = form.w; engA.h = form.h;
+      engA.frames = (form.frames || [form]).map(f => ({ w: f.w, h: f.h, pix: f.pix }));
+      engA.frame = 0; engA.setPalette(form.pal, form.nPlanes); engA.camg = form.camg; engA.commit();
+      if (typeof j.palette === 'number' && AD.PALETTES[j.palette]) {
+        engA.paletteIdx = j.palette; engA.setPalette(AD.PALETTES[j.palette].rgb, engA.nPlanes);
+      }
+    } else {
+      engC.loadPage(C.loadKla(bytes));
+      if (typeof j.palette === 'number' && j.palette >= 0 && j.palette < CD.length) engC.palette = j.palette;
+    }
+    if (window.EPCollab) window.EPCollab.modeChanged();
+    refreshUI(); toast('Loaded ' + targetMode + ' drawing (' + id + ')');
+  } catch (e) { toast('Shared link unavailable (' + id + ') — address kept'); }
+}
+async function serverLoad() {
+  const id = new URLSearchParams(location.search).get('id');
+  if (id && /^[0-9a-f]{8}$/i.test(id)) { await loadShared(id.toLowerCase()); return; }
+  const latest = getMySaves()[0];
+  if (latest) { await loadShared(latest.id); return; }
+  toast('No server save yet — press Server Save');
+}
+
+/* ---------- import / export ---------- */
+async function importFile(file) {
+  if (!file) return;
+  const name = file.name.toLowerCase();
+  if (/\.(kla)$/.test(name)) {
+    switchMode('c64', true); engC.loadPage(C.loadKla(new Uint8Array(await file.arrayBuffer())));
+    refreshUI(); toast('Loaded .kla'); return;
+  }
+  if (/\.(iff|ilbm|anim)$/.test(name)) {
+    file.arrayBuffer().then(ab => {
+      switchMode('amiga', true);
+      const form = A.loadIFF(new Uint8Array(ab));
+      engA.begin(); engA.w = form.w; engA.h = form.h;
+      engA.frames = (form.frames || [form]).map(f => ({ w: f.w, h: f.h, pix: f.pix }));
+      engA.frame = 0; engA.setPalette(form.pal, form.nPlanes); engA.camg = form.camg; engA.commit();
+      refreshUI(); toast('Loaded ' + (form.frames ? 'ANIM' : 'IFF'));
+    });
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    if (mode === 'amiga') {
+      engA.begin(); engA.frames = [{ w: W, h: H, pix: A.quantizeImage(img, engA.pal, W, H) }];
+      engA.frame = 0; engA.commit();
+    } else {
+      engC.loadPage(C.loadPNGToPage(img, engC.palette));
+    }
+    refreshUI(); toast('Imported ' + file.name);
+  };
+  img.src = url;
+}
+async function exportPNG() {
+  const blob = mode === 'amiga'
+    ? await A.rgbaToPNGBlob(A.renderRGBA(engA.current.pix, engA.w, engA.h, engA.pal), engA.w, engA.h)
+    : await C.rgbaToPNGBlob(C.renderRGBA(engC.current, engC.palette, false, false), W, H);
+  download(blob, 'elektrikpixels.png'); toast('Saved PNG');
+}
+function exportNative() {
+  const blob = new Blob([nativeBytes()], { type: 'application/octet-stream' });
+  download(blob, mode === 'amiga' ? 'elektrikpixels.iff' : 'elektrikpixels.kla');
+  toast('Saved ' + (mode === 'amiga' ? 'IFF/ILBM' : 'Koala .kla'));
+}
+function collectFrames() {
+  const out = [];
+  const delay = Math.max(2, Math.min(255, parseInt($('gifDelay').value, 10) || 10));
+  if (mode === 'amiga') {
+    for (const f of engA.frames) out.push({ indices: f.pix, delayCs: delay });
+  } else {
+    for (const pg of engC.pages) {
+      const idx = new Uint8Array(SIZE);
+      for (let i = 0; i < SIZE; i++) idx[i] = C.pixelColor(pg, i % W, (i / W) | 0);
+      out.push({ indices: idx, delayCs: delay, empty: !pg.c.some((v, i) => v || pg.d[i]) });
+    }
+  }
+  return mode === 'amiga' ? out : out.filter(f => !f.empty);
+}
+function exportGIF() {
+  const frames = collectFrames();
+  if (!frames.length) { toast('Nothing to export'); return; }
+  const pal = mode === 'amiga' ? engA.pal.slice(0, 1 << engA.nPlanes) : (CD[engC.palette] || CD[0]).rgb;
+  const bytes = mode === 'amiga'
+    ? A.saveGIF(frames.map(f => f.indices), W, H, pal, frames[0].delayCs, true)
+    : window.MPGif.encodeGIF(frames, window.MPGif.makePalette(pal), W, H);
+  download(new Blob([bytes], { type: 'image/gif' }), 'elektrikpixels.gif');
+  toast('Saved animated GIF');
+}
+
+/* ---------- animation preview ---------- */
+function openPreview() { $('previewModal').hidden = false; previewIdx = 0; previewPlaying = true; playPreview(); }
+function closePreview() { $('previewModal').hidden = true; previewPlaying = false; clearInterval(previewTimer); }
+function playPreview() {
+  clearInterval(previewTimer);
+  const frames = collectFrames();
+  if (!frames.length) return;
+  const pctx = $('previewCanvas').getContext('2d'), pal = paletteRGB();
+  const step = () => {
+    const f = frames[previewIdx % frames.length];
+    const rgba = A.renderRGBA(f.indices, W, H, pal);
+    pctx.putImageData(new ImageData(rgba, W, H), 0, 0);
+    $('previewFrameInfo').textContent = `Frame ${(previewIdx % frames.length) + 1} / ${frames.length}`;
+    previewIdx++;
+  };
+  step();
+  previewTimer = setInterval(step, (parseInt($('previewDelay').value, 10) || 10) * 10);
+}
+
+/* ---------- mode switching ---------- */
+function switchMode(newMode, silent) {
+  if (newMode === mode) return;
+  mode = newMode;
+  if (window.EPCollab) window.EPCollab.modeChanged();
+  if (window.EPExtras) { window.EPExtras.frameTags.reload(); refreshTags(); }
+  resetLayers();
+  refreshUI();
+  if (!silent) toast('Switched to ' + (mode === 'amiga' ? 'Amiga' : 'C64') + ' mode');
+}
+
+/* ---------- collab adapter ---------- */
+function collabSnapshot() {
+  if (mode === 'amiga') return new Uint8Array(engA.current.pix.subarray(0, SIZE));
+  const pg = engC.current, out = new Uint8Array(SIZE);
+  for (let i = 0; i < SIZE; i++) {
+    const col = pg.d[i] ? (pg.c[i] >> 4) : (pg.c[i] & 15);
+    out[i] = (col & 15) | (pg.d[i] ? 16 : 0);
+  }
+  return out;
+}
+function collabApplyBuffer(b) {
+  if (mode === 'amiga') {
+    if (engA.current.w !== W || engA.current.h !== H) engA.resize(W, H);
+    engA.current.pix.set(b);
+  } else {
+    const pg = engC.current;
+    for (let i = 0; i < SIZE; i++) {
+      const col = b[i] & 15;
+      pg.c[i] = col | ((pg.bg & 15) << 4);
+      pg.d[i] = (b[i] >> 4) & 1;
+    }
+  }
+}
+function collabApplyOps(ops, lastSent) {
+  if (mode === 'amiga') {
+    const pix = engA.current.pix;
+    for (const o of ops) {
+      const x = o[0] | 0, y = o[1] | 0, c = o[2] | 0;
+      if (x < 0 || x >= W || y < 0 || y >= H || c < 0 || c > 255) continue;
+      const i = y * W + x; pix[i] = c; if (lastSent) lastSent[i] = c;
+    }
+  } else {
+    const pg = engC.current;
+    for (const o of ops) {
+      const x = o[0] | 0, y = o[1] | 0, v = o[2] | 0;
+      if (x < 0 || x >= W || y < 0 || y >= H || v < 0 || v > 255) continue;
+      const i = y * W + x, col = v & 15;
+      pg.c[i] = col | ((pg.bg & 15) << 4); pg.d[i] = (v >> 4) & 1;
+      if (lastSent) lastSent[i] = v;
+    }
+  }
+}
+function collabApplyClear(c) {
+  if (mode === 'amiga') engA.current.pix.fill(c & 255);
+  else { const v = c & 15; engC.current.c.fill(v | (v << 4)); engC.current.d.fill(0); }
+}
+function setLiveStatus(info) {
+  const el = $('liveStatus');
+  if (!info) { el.hidden = true; $('btnLive').classList.remove('live-on'); return; }
+  el.hidden = false; $('btnLive').classList.add('live-on');
+  el.textContent = `Live · room ${info.room} · ${info.count} painter${info.count === 1 ? '' : 's'}`;
+}
+function onLivePalette(idx) {
+  if (mode === 'amiga' && AD.PALETTES[idx]) {
+    engA.paletteIdx = idx; engA.setPalette(AD.PALETTES[idx].rgb, AD.PALETTES[idx].plane);
+    $('paletteSel').value = AD.PALETTES[idx].name;
+  } else if (mode === 'c64' && idx >= 0 && idx < CD.length) {
+    engC.palette = idx; $('paletteSel').value = String(idx);
+  }
+  refreshUI();
+}
+
+/* ---------- wiring ---------- */
+function initUI() {
+  /* mode buttons */
+  $('modeAmiga').onclick = () => switchMode('amiga');
+  $('modeC64').onclick = () => switchMode('c64');
+
+  /* palette */
+  $('paletteSel').onchange = () => {
+    if (mode === 'amiga') {
+      const p = AD.PALETTES.find(x => x.name === $('paletteSel').value) || AD.PALETTES[0];
+      engA.paletteIdx = AD.PALETTES.indexOf(p); engA.setPalette(p.rgb, p.plane);
+      $('numColors').value = String(1 << p.plane); $('numColorsOut').textContent = String(1 << p.plane);
+    } else {
+      engC.palette = +$('paletteSel').value;
+      if (window.EPCollab) window.EPCollab.onPaletteChanged(engC.palette);
+    }
+    refreshUI();
+  };
+  $('palEditor').oninput = () => {
+    const h = $('palEditor').value;
+    const rgb = [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+    if (mode === 'amiga') engA.pal[engA.fg] = rgb;
+    else { const p = CD[engC.palette]; p.rgb[engC.fg] = rgb; }
+    refreshPalette(); render();
+  };
+  $('numColors').onchange = () => {
+    const n = parseInt($('numColors').value, 10);
+    engA.nPlanes = Math.max(1, Math.min(8, Math.round(Math.log2(n))));
+    const p = AD.PALETTES.find(x => x.plane === engA.nPlanes) || AD.PALETTES[0];
+    engA.paletteIdx = AD.PALETTES.indexOf(p); engA.setPalette(p.rgb, engA.nPlanes);
+    $('numColorsOut').textContent = String(1 << engA.nPlanes);
+    refreshUI();
+  };
+  for (const m of AD.SCREEN_MODES) $('screenSel').add(new Option(m.name, m.name));
+  $('screenSel').onchange = () => {
+    const m = AD.SCREEN_MODES.find(s => s.name === $('screenSel').value);
+    if (m) { engA.setScreenMode(m, true); refreshUI(); toast('Screen: ' + m.name); }
+  };
+  for (let i = 0; i < AD.BRUSHES.length; i++) $('brushSel').add(new Option(AD.BRUSHES[i].name, String(i)));
+  $('brushSel').add(new Option('Custom size', 'size'));
+  $('brushSel').add(new Option('Custom (grabbed)', 'custom'));
+  $('brushSel').onchange = () => {
+    const v = $('brushSel').value;
+    if (v === 'custom') { engA.sizeBrush = false; if (engA.brush) engA.brushIdx = -1; }
+    else if (v === 'size') { engA.sizeBrush = true; engA.brush = null; engA.brushIdx = -1; }
+    else { engA.brush = null; engA.brushIdx = parseInt(v, 10); engA.sizeBrush = false; engA.brushSize = 1; $('brushSize').value = '1'; $('sizeOut').textContent = '1'; }
+  };
+  $('brushSize').oninput = () => {
+    const v = parseInt($('brushSize').value, 10);
+    eng().brushSize = v; $('sizeOut').textContent = String(v);
+    if (mode === 'amiga') { engA.sizeBrush = true; engA.brush = null; engA.brushIdx = -1; $('brushSel').value = 'size'; }
+  };
+  $('lineStep').oninput = () => {
+    engA.lineStep = parseInt($('lineStep').value, 10);
+    engC.lineStep = parseInt($('lineStep').value, 10);
+    $('stepOut').textContent = $('lineStep').value;
+  };
+  $('fillSel').onchange = () => { engA.fillType = $('fillSel').value; };
+  $('modeSel').onchange = () => { engA.drawMode = $('modeSel').value; };
+  $('symmSel').onchange = () => { engA.symmetry = $('symmSel').value; };
+  $('chkFilled').onchange = () => { engA.filled = $('chkFilled').checked; };
+  $('chkAspectAmiga').onchange = () => { engA.aspect = $('chkAspectAmiga').checked; render(); };
+  $('chkAspect').onchange = () => render();
+  $('chkRound').onchange = () => { engC.roundBrush = $('chkRound').checked; };
+  $('chkCell').onchange = () => { engC.cellGrid = $('chkCell').checked; render(); };
+  $('chkClash').onchange = () => { engC.colorClashView = $('chkClash').checked; render(); };
+  $('chkDitherTr').onchange = () => { engC.ditherTransparency = $('chkDitherTr').checked; render(); };
+  $('chkGrid').onchange = render;
+  $('chkOnion').onchange = () => { $('btnOnion').textContent = $('chkOnion').checked ? 'Onion ✓' : 'Onion'; render(); };
+  $('chkTile').onchange = () => { tileMode = $('chkTile').checked; toast(tileMode ? 'Tiled drawing ON' : 'Tiled drawing OFF'); };
+  $('onionPrev').oninput = () => { onionPrev = +$('onionPrev').value; render(); };
+  $('onionNext').oninput = () => { onionNext = +$('onionNext').value; render(); };
+  $('onionStyle').onchange = () => { onionStyle = $('onionStyle').value; render(); };
+
+  /* layers */
+  $('btnAddLayer').onclick = () => { layers.push(newLayer()); activeLayer = layers.length - 1; refreshLayers(); toast('Layer added'); };
+  $('btnDelLayer').onclick = () => { if (layers.length > 1) { layers.splice(activeLayer, 1); activeLayer = Math.min(activeLayer, layers.length - 1); refreshLayers(); render(); } };
+  $('btnClearBrush').onclick = () => { if (mode === 'c64') engC.clearBrush(); toast('Brush cleared'); };
+
+  /* frames */
+  $('btnPrev').onclick = () => setFrameIndex(frameIndex() - 1);
+  $('btnNext').onclick = () => setFrameIndex(frameIndex() + 1);
+  $('btnAddFrame').onclick = duplicateFrame;
+  $('btnDelFrame').onclick = deleteFrame;
+  $('btnUndo').onclick = doUndo;
+  $('btnRedo').onclick = doRedo;
+  $('btnFit').onclick = () => fitCanvas();
+  $('btnOnion').onclick = () => { $('chkOnion').checked = !$('chkOnion').checked; $('chkOnion').onchange(); };
+  $('btnPreview').onclick = openPreview;
+  $('btnRepair').onclick = () => { C.repairClash(engC.current, CD[engC.palette]); C.computeClash(engC.current); render(); toast('Colour clashes repaired'); };
+  $('previewClose').onclick = closePreview;
+  $('previewPlayPause').onclick = () => { previewPlaying = !previewPlaying; $('previewPlayPause').textContent = previewPlaying ? 'Pause' : 'Play'; if (previewPlaying) playPreview(); else clearInterval(previewTimer); };
+  $('previewDelay').oninput = () => { $('gifDelay').value = $('previewDelay').value; if (previewPlaying) playPreview(); };
+  $('previewDownload').onclick = exportGIF;
+
+  /* file & server */
+  $('btnLoad').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = e => { importFile(e.target.files[0]); e.target.value = ''; };
+  $('btnNew').onclick = clearCurrent;
+  $('btnSave').onclick = () => { exportNative(); exportPNG(); };
+  $('btnSaveNative').onclick = exportNative;
+  $('btnSavePNG').onclick = exportPNG;
+  $('btnSaveGIF').onclick = exportGIF;
+  $('btnSheet').onclick = () => {
+    if (window.EPExtras) { window.EPExtras.exportSpriteSheet({ padding: 0, name: 'elektrikpixels' }); toast('Sprite sheet PNG + JSON exported'); }
+  };
+  $('btnAddTag').onclick = () => {
+    if (!window.EPExtras) return;
+    const name = $('tagName').value.trim() || ('tag' + (window.EPExtras.frameTags.list().length + 1));
+    window.EPExtras.frameTags.add(name, frameIndex(), frameIndex());
+    $('tagName').value = ''; refreshTags(); toast('Frame tag "' + name + '" added');
+  };
+  $('btnDelTag').onclick = () => {
+    const sel = $('tagList').value;
+    if (sel !== '' && window.EPExtras) { window.EPExtras.frameTags.remove(Number(sel)); refreshTags(); }
+  };
+  for (const [id, name] of [['btnFilterInvert','invert'],['btnFilterDespeckle','despeckle'],
+      ['btnFilterBlur','blur'],['btnFilterShiftH','shiftH'],['btnFilterShiftV','shiftV']]) {
+    $(id).onclick = () => applyExtraFilter(name);
+  }
+  $('btnImportSheet').onclick = () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/*';
+    inp.onchange = async () => {
+      if (!inp.files[0] || !window.EPExtras) return;
+      const cols = parseInt(prompt('Columns in sprite sheet:', '4') || '4', 10);
+      const rows = parseInt(prompt('Rows in sprite sheet:', '4') || '4', 10);
+      const frames = await window.EPExtras.importSpriteSheet(inp.files[0], cols, rows, W, H);
+      installImportedFrames(frames);
+    };
+    inp.click();
+  };
+  $('btnServerSave').onclick = () => serverSave(false);
+  $('btnServerLoad').onclick = serverLoad;
+  $('btnShare').onclick = createShareLink;
+  $('btnLive').onclick = () => window.EPCollab && window.EPCollab.toggle();
+  $('btnDeleteSave').onclick = () => {
+    const id = $('saveList').value;
+    if (!id) { toast('Select one of your saves first'); return; }
+    deleteShared(id);
+  };
+  $('saveList').onchange = async e => {
+    const id = e.target.value; if (!id) return;
+    await loadShared(id);
+    const u = new URL(location.href); u.searchParams.set('id', id);
+    history.replaceState(null, '', u.pathname + u.search);
+    e.target.value = '';
+  };
+
+  /* wheel over page dots */
+  $('pageDots').addEventListener('wheel', e => {
+    e.preventDefault();
+    setFrameIndex(frameIndex() + (e.deltaY > 0 ? 1 : -1));
+  }, { passive: false });
+
+  /* drag & drop */
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => {
+    e.preventDefault();
+    if (e.dataTransfer.files[0]) importFile(e.dataTransfer.files[0]);
+  });
+}
+function fitCanvas() {
+  const vp = $('viewport');
+  const vw = vp.clientWidth - 60, vh = vp.clientHeight - 60;
+  if (vw < 100 || vh < 100) return;
+  zoom = Math.max(0.5, Math.min(12, Math.min(vw / (W * aspectX()), vh / H)));
+  camX = Math.round((vp.clientWidth - dispW()) / 2);
+  camY = Math.round((vp.clientHeight - dispH()) / 2);
+  fitMode = true; render();
+}
+function refreshToolsUI() { refreshUI(); }
+function refreshTags() {
+  const sel = $('tagList');
+  if (!sel || !window.EPExtras) return;
+  const list = window.EPExtras.frameTags.list();
+  sel.innerHTML = '';
+  for (const t of list) sel.add(new Option(`${t.name} (${t.from}–${t.to})`, String(list.indexOf(t))));
+}
+function applyExtraFilter(name) {
+  if (!window.EPExtras) return;
+  const pal = paletteRGB();
+  beginEdit();
+  if (mode === 'amiga') {
+    const out = window.EPExtras.applyFilter(name, engA.current.pix, W, H, pal);
+    engA.current.pix.set(out.subarray(0, engA.current.pix.length));
+  } else {
+    const idx = new Uint8Array(SIZE);
+    for (let i = 0; i < SIZE; i++) idx[i] = C.pixelColor(engC.current, i % W, (i / W) | 0);
+    const out = window.EPExtras.applyFilter(name, idx, W, H, pal);
+    const pg = engC.current;
+    for (let i = 0; i < SIZE; i++) {
+      const col = out[i] & 15;
+      pg.c[i] = col | ((pg.bg & 15) << 4); pg.d[i] = 0;
+    }
+  }
+  commitEdit(); render(); toast('Filter: ' + name);
+}
+function installImportedFrames(frames) {
+  if (!frames || !frames.length) { toast('No frames imported'); return; }
+  if (mode === 'amiga') {
+    engA.begin();
+    engA.frames = frames.map(f => ({ w: W, h: H, pix: new Uint8Array(f.subarray(0, SIZE)) }));
+    engA.frame = 0; engA.commit();
+  } else {
+    engC.page = 0;
+    frames.slice(0, C.PAGES).forEach((f, p) => {
+      const pg = C.newPage();
+      for (let i = 0; i < SIZE; i++) { const col = f[i] & 15; pg.c[i] = col | ((pg.bg & 15) << 4); }
+      C.computeClash(pg); engC.pages[p] = pg;
+    });
+  }
+  if (window.EPCollab) window.EPCollab.modeChanged();
+  refreshUI(); toast('Imported ' + Math.min(frames.length, frameCount()) + ' frames from sheet');
+}
+
+/* ---------- keyboard ---------- */
+window.addEventListener('keydown', e => {
+  if (e.target.matches('input,select,textarea')) return;
+  const K = e.key.toLowerCase(), k = e.key;
+  if ((e.ctrlKey || e.metaKey) && K === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && K === 'y') { e.preventDefault(); doRedo(); return; }
+  if ((e.ctrlKey || e.metaKey) && K === 's') { e.preventDefault(); serverSave(false); return; }
+  if ((e.ctrlKey || e.metaKey) && K === 'o') { e.preventDefault(); $('fileInput').click(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && K === 'p') { e.preventDefault(); exportPNG(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && K === 'g') { e.preventDefault(); exportGIF(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && K === 's') { e.preventDefault(); $('btnSave').click(); return; }
+  shiftDown = e.shiftKey; altDown = e.altKey; ctrlDown = e.ctrlKey || e.metaKey;
+  if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
+  if (e.key === 'Escape') { cancelCurve(); cancelPolygon(); closePreview(); return; }
+  if (e.key === 'Enter' && polyPts.length >= 3 && mode === 'amiga') {
+    engA.polygon(polyPts, engA.fg, $('chkFilled').checked); engA.commit(); polyPts = []; render(); return;
+  }
+  if (k === 'ArrowRight' || k === 'PageUp') { e.preventDefault(); setFrameIndex(frameIndex() + 1); return; }
+  if (k === 'ArrowLeft' || k === 'PageDown') { e.preventDefault(); setFrameIndex(frameIndex() - 1); return; }
+  if (e.shiftKey && k === 'T') { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); return; }
+  if (k === '+' || k === '=' || k === '-') {
+    eng().brushSize = Math.max(1, Math.min(mode === 'amiga' ? 16 : 128, eng().brushSize + (k === '-' ? -1 : 1)));
+    $('brushSize').value = eng().brushSize; $('sizeOut').textContent = eng().brushSize;
+    if (mode === 'amiga') { engA.sizeBrush = true; engA.brush = null; engA.brushIdx = -1; $('brushSel').value = 'size'; }
+    return;
+  }
+  if (k === '[') { setFG((fgColor() + palLen() - 1) % palLen()); return; }
+  if (k === ']') { setFG((fgColor() + 1) % palLen()); return; }
+  if (k === 'K' && !e.ctrlKey && !e.metaKey) { clearCurrent(); return; }
+  if (k === 'G' && !e.ctrlKey && !e.metaKey) { $('chkGrid').checked = !$('chkGrid').checked; render(); return; }
+  const toolKeys = mode === 'amiga'
+    ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rect', c:'circle', e:'ellipse', w:'poly', b:'brush', t:'text' }
+    : { p:'pixel', l:'line', r:'rect', e:'circle', f:'fill', g:'grab' };
+  if (toolKeys[K]) { setTool(toolKeys[K]); return; }
+  if (/^[0-9]$/.test(k) && Number(k) < palLen()) setFG(Number(k));
+});
+window.addEventListener('keyup', e => {
+  shiftDown = e.shiftKey; altDown = e.altKey; ctrlDown = e.ctrlKey || e.metaKey;
+  if (e.code === 'Space') spaceDown = false;
+});
+window.addEventListener('blur', () => { shiftDown = altDown = ctrlDown = spaceDown = false; });
+window.addEventListener('resize', () => { if (fitMode) fitCanvas(); else render(); });
+
+/* ---------- init ---------- */
+function applyImport() {
+  try {
+    const raw = localStorage.getItem('elektrikpixels_import');
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    localStorage.removeItem('elektrikpixels_import');
+    if (p.mode === 'c64') {
+      switchMode('c64', true);
+      const pg = C.newPage(); pg.c.set(p.c); pg.d.set(p.d); pg.bg = p.bg || 0;
+      C.computeClash(pg); engC.loadPage(pg);
+      if (typeof p.palette === 'number') engC.palette = p.palette;
+    } else {
+      switchMode('amiga', true);
+      engA.begin(); engA.frames = [{ w: p.w || W, h: p.h || H, pix: new Uint8Array(p.pix) }];
+      engA.frame = 0; engA.commit();
+      if (typeof p.paletteIdx === 'number' && AD.PALETTES[p.paletteIdx]) {
+        engA.paletteIdx = p.paletteIdx; engA.setPalette(AD.PALETTES[p.paletteIdx].rgb, AD.PALETTES[p.paletteIdx].plane);
+      }
+    }
+    refreshUI(); toast('Imported from Converter — Ctrl+Z to undo');
+  } catch (e) { toast('Import failed: ' + e.message); }
+}
+function init() {
+  initUI();
+  resetLayers();
+  if (window.EPCollab) window.EPCollab.init({
+    active: () => true,
+    snapshot: collabSnapshot,
+    applyBuffer: collabApplyBuffer,
+    applyOps: collabApplyOps,
+    applyClear: collabApplyClear,
+    render, toast, setStatus: setLiveStatus, onPalette: onLivePalette
+  });
+  if (window.EPExtras) {
+    window.EPExtras.init({
+      getMode: () => mode,
+      getEngine: eng,
+      getPalette: paletteRGB,
+      renderRGBA: renderRGBAForFrame,
+      toast, render, W, H
+    });
+    refreshTags();
+  }
+  refreshSaveList();
+  refreshUI();
+  fitCanvas();
+  const params = new URLSearchParams(location.search);
+  if (params.get('import') === '1') applyImport();
+  const id = params.get('id');
+  if (id && /^[0-9a-f]{8}$/i.test(id)) loadShared(id.toLowerCase());
+  else if (params.get('mode') === 'c64') switchMode('c64', true);
+}
+init();
+})();
