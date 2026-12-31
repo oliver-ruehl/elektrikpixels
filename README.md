@@ -5,7 +5,7 @@
 [![C64](https://img.shields.io/badge/c64-VIC--II-7a3fa0?style=flat-square)](https://tools.packologe.de/creapix64/)
 [![No build step](https://img.shields.io/badge/stack-HTML%20%2B%20CSS%20%2B%20JS%20%2B%20PHP-3f6b3a?style=flat-square)](#architecture)
 
-**Amiga + C64, one ultimate pixel studio.** Switch between two unmodified, historically faithful retro engines inside a single browser UI, with a shared LibreSprite-inspired timeline, layers, onion skin and real-time collaboration.
+**Amiga + C64, one ultimate pixel studio.** Switch between two unmodified, historically faithful retro engines inside a single browser UI that imitates the **LibreSprite / Aseprite desktop workspace** — left colour bar, right vertical tool strip, horizontal context/tool-options bar, bottom layers × frames timeline, and compact status bar — with shared layers, onion skin, frame tags and real-time collaboration.
 
 Live: **https://tools.packologe.de/elektrikpixels/**
 
@@ -137,7 +137,7 @@ ElektrikPixels combines two independent reconstructions of classic 8-bit / 16-bi
 - **Luxamiga** — Amiga OCS/ECS/AGA engine, IFF/ILBM/ANIM5 codecs, historically accurate palettes (derived from [PyDPainter](https://github.com/mriale/PyDPainter), Lospec `dpaint-32c`, and Amiga Workbench/EHB tables).
 - **Creapix64** — C64 VIC-II engine ported from the native Linux reconstruction of **MegaPaint V1.1** (Megastyle64 / MonstersGoBoom, 2025), originally recovered from `go.exe` via Ghidra decompilation and PE static analysis; five palettes and 16 dither patterns recovered from the same binary.
 - **Deluxe Paint** (Electronic Arts, 1985) — the Amiga tool set and drawing conventions that Luxamiga honours, along with the iconic **Tut Ench Amun** demo image by Avril Harrison.
-- **[LibreSprite](https://libresprite.github.io/)** — inspiration for the shared timeline with frame thumbnails, layers, onion skin and animation workflow.
+- **[LibreSprite](https://libresprite.github.io/)** — interface and workflow inspiration: left colour bar, right vertical tool bar, horizontal context bar, bottom layers × frames timeline, frame tags, onion skin, tiled mode, pixel-perfect cleanup and sprite-sheet export.
 - **Packologe Park** — [https://tools.packologe.de/](https://tools.packologe.de/), home of ElektrikPixels, Luxamiga, Creapix64 and the hiking apps.
 
 See also the standalone projects: [Luxamiga README](../luxamiga/README.md) and [Creapix64 README](../creapix64/README.md).

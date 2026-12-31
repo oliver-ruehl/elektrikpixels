@@ -396,9 +396,16 @@ function refreshUI() {
     : [['Pixel','p'],['Line','l'],['Rect','r'],['Circle','e'],['Fill','f'],['Grab','g']];
   if (!tools.some(t => t[0].toLowerCase() === activeTool)) activeTool = tools[0][0].toLowerCase();
   const tbox = $('tools'); tbox.innerHTML = '';
-  tools.forEach(([name, key]) => {
+  const ICONS = {
+    dot:'·', draw:'✎', pixel:'✎', line:'╱', curve:'◠', fill:'▣', rectangle:'▭', rect:'▭',
+    circle:'◯', ellipse:'⬭', polygon:'⬡', poly:'⬡', 'grab brush':'✥', brush:'✥', grab:'✥', text:'A'
+  };
+  tools.forEach(([name, key], idx) => {
+    if (idx > 0 && (name === 'Line' || name === 'Fill' || name === 'Grab' || name === 'Grab Brush' || name === 'Curve'))
+      tbox.appendChild(Object.assign(document.createElement('div'), { className: 'tool-sep' }));
     const b = document.createElement('button');
-    b.textContent = name; b.className = 'tool' + (activeTool === name.toLowerCase() ? ' active' : '');
+    b.textContent = ICONS[name.toLowerCase()] || name.slice(0, 2);
+    b.className = 'tool' + (activeTool === name.toLowerCase() ? ' active' : '');
     b.title = `${name} (${key.toUpperCase()})`;
     b.onclick = () => setTool(name.toLowerCase());
     tbox.appendChild(b);
@@ -528,6 +535,8 @@ $('viewport').addEventListener('pointermove', e => {
   const v = pointerToViewport(e), p = screenToCanvas(v.x, v.y);
   if (p.inside) {
     lastCursor = p;
+    const cp = $('cursorPos');
+    if (cp) cp.textContent = `${p.x}, ${p.y}`;
     if (window.EPCollab) window.EPCollab.onCursor(p.x, p.y, fgColor());
   }
   if (!drawing || !p.inside) return;
@@ -1020,6 +1029,29 @@ function initUI() {
     e.target.value = '';
   };
 
+  /* LibreSprite-style menu bar actions */
+  const menuActions = {
+    newClear: () => clearCurrent(), openFile: () => $('fileInput').click(),
+    serverSave: () => serverSave(false), serverLoad: () => serverLoad(),
+    shareLink: createShareLink, exportPNG, exportGIF,
+    exportSheet: () => window.EPExtras && window.EPExtras.exportSpriteSheet({ name: 'elektrikpixels' }),
+    undo: doUndo, redo: doRedo, prevFrame: () => setFrameIndex(frameIndex() - 1),
+    nextFrame: () => setFrameIndex(frameIndex() + 1), addFrame: duplicateFrame,
+    delFrame: deleteFrame, play: openPreview, toggleOnion: () => $('btnOnion').click(),
+    toggleGrid: () => { $('chkGrid').checked = !$('chkGrid').checked; render(); },
+    toggleTiled: () => { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); },
+    fitCanvas, repairClash: () => $('btnRepair').click()
+  };
+  document.querySelectorAll('#menubar [data-action]').forEach(el => {
+    el.onclick = () => { const fn = menuActions[el.dataset.action]; if (fn) fn(); };
+  });
+  document.querySelectorAll('[data-click]').forEach(el => {
+    el.onclick = () => { const t = $(el.dataset.click); if (t) t.click(); };
+  });
+  document.querySelectorAll('[data-check]').forEach(el => {
+    el.onclick = () => { const t = $(el.dataset.check); if (t) { t.checked = !t.checked; t.dispatchEvent(new Event('change')); } };
+  });
+
   /* wheel over page dots */
   $('pageDots').addEventListener('wheel', e => {
     e.preventDefault();
@@ -1107,6 +1139,15 @@ window.addEventListener('keydown', e => {
   if (k === 'ArrowRight' || k === 'PageUp') { e.preventDefault(); setFrameIndex(frameIndex() + 1); return; }
   if (k === 'ArrowLeft' || k === 'PageDown') { e.preventDefault(); setFrameIndex(frameIndex() - 1); return; }
   if (e.shiftKey && k === 'T') { $('chkTile').checked = !$('chkTile').checked; $('chkTile').onchange(); return; }
+  if (k === 'Tab') { e.preventDefault(); const td = $('timeline-dock'); if (td) td.hidden = !td.hidden; return; }
+  if (k === 'F3') { e.preventDefault(); $('chkOnion').checked = !$('chkOnion').checked; $('chkOnion').onchange(); return; }
+  if (k === 'F7') { e.preventDefault(); openPreview(); return; }
+  if (k === 'X' && !e.ctrlKey && !e.metaKey) {
+    const f = fgColor(), bk = bkColor(); setFG(bk); setBK(f); toast('Swapped FG/BK'); return;
+  }
+  if (k === 'Home') { e.preventDefault(); setFrameIndex(0); return; }
+  if (k === 'End') { e.preventDefault(); setFrameIndex(frameCount() - 1); return; }
+  if (k === 'Enter' && !polyPts.length) { e.preventDefault(); openPreview(); return; }
   if (k === '+' || k === '=' || k === '-') {
     eng().brushSize = Math.max(1, Math.min(mode === 'amiga' ? 16 : 128, eng().brushSize + (k === '-' ? -1 : 1)));
     $('brushSize').value = eng().brushSize; $('sizeOut').textContent = eng().brushSize;
@@ -1118,9 +1159,13 @@ window.addEventListener('keydown', e => {
   if (k === 'K' && !e.ctrlKey && !e.metaKey) { clearCurrent(); return; }
   if (k === 'G' && !e.ctrlKey && !e.metaKey) { $('chkGrid').checked = !$('chkGrid').checked; render(); return; }
   const toolKeys = mode === 'amiga'
-    ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rect', c:'circle', e:'ellipse', w:'poly', b:'brush', t:'text' }
-    : { p:'pixel', l:'line', r:'rect', e:'circle', f:'fill', g:'grab' };
+    ? { s:'dot', d:'draw', v:'line', q:'curve', f:'fill', r:'rect', c:'circle', e:'ellipse', w:'poly', b:'brush', t:'text',
+        n:'dot', y:'curve', u:'rect', o:'ellipse' }
+    : { p:'pixel', l:'line', r:'rect', e:'circle', f:'fill', g:'grab',
+        s:'pixel', u:'rect', o:'circle', b:'grab' };
   if (toolKeys[K]) { setTool(toolKeys[K]); return; }
+  if (K === 'i') { /* eyedropper */ setTool(activeTool); if (lastCursor && mode === 'amiga') setFG(engA.current.pix[lastCursor.y * W + lastCursor.x]); return; }
+  if (K === 'm' || K === 'h' || K === 'z') { toast('Use Space-drag to pan and wheel to zoom'); return; }
   if (/^[0-9]$/.test(k) && Number(k) < palLen()) setFG(Number(k));
 });
 window.addEventListener('keyup', e => {
