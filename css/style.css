@@ -45,6 +45,7 @@ a.full-btn.converter-link{color:var(--cyan);border-color:var(--cyan-dim);backgro
 .btn-row button{flex:1;background:var(--button);border:1px solid var(--line-soft);
   border-radius:2px;padding:4px 2px;font-size:10px;white-space:nowrap;overflow:hidden}
 .btn-row button:hover{background:var(--hover);color:var(--active-text)}
+.btn-row button.active{background:var(--cyan-dim);border-color:var(--cyan);color:var(--active-text)}
 .row{display:flex;align-items:center;gap:4px;margin:4px 0}
 .row select,.row input[type=text]{flex:1;min-width:0}
 select,input[type=text],input[type=number]{background:var(--button);border:1px solid var(--line-soft);

@@ -15,6 +15,26 @@ let mode = 'amiga';
 let engA = new A.Engine();
 let engC = new C.Engine();
 const eng = () => mode === 'amiga' ? engA : engC;
+/* C64: align dither patterns to canvas pixels so 1px tools paint the visible
+   8x8 pattern instead of always sampling bit (0,0). Set bit = dither (BK), clear = FG. */
+(function () {
+  const baseStamp = engC.stamp.bind(engC);
+  engC.stamp = function (x, y, right) {
+    if (this.activePattern === 0 || (this.activeBrushSlot >= 0 && this.brushes[this.activeBrushSlot])) {
+      baseStamp(x, y, right); return;
+    }
+    const pat = CD_PATTERNS()[this.activePattern] || CD_PATTERNS()[0];
+    const r = Math.floor(this.brushSize / 2);
+    for (let dy = -r; dy <= this.brushSize - 1 - r; dy++) for (let dx = -r; dx <= this.brushSize - 1 - r; dx++) {
+      const px = x + dx, py = y + dy;
+      if (px < 0 || py < 0 || px >= W || py >= H) continue;
+      if (this.roundBrush && this.brushSize > 2 && dx * dx + dy * dy > r * r + r) continue;
+      const ditherOn = ((pat[((py % 8) + 8) % 8] >> (7 - (((px % 8) + 8) % 8))) & 1);
+      this.applyPixel(px, py, right, ditherOn);
+    }
+  };
+})();
+function CD_PATTERNS() { return window.MP_PATTERNS || []; }
 let zoom = 3, camX = 0, camY = 0, fitMode = true;
 let drawing = false, rightBtn = false, panning = false, spaceDown = false;
 let shiftDown = false, altDown = false, ctrlDown = false;
@@ -603,8 +623,19 @@ function toggleTimeline() {
   td.hidden = !td.hidden;
   if (!td.hidden && fitMode) fitCanvas(); else render();
 }
+let patUse = 'fill';   /* 'fill' | 'brush' for Amiga patterns */
+function patternBits(rows) {
+  const bits = new Uint8Array(64);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++)
+    bits[y * 8 + x] = (rows[y] >> (7 - x)) & 1;
+  return bits;
+}
 function refreshPatterns() {
   const box = $('patterns'); box.innerHTML = '';
+  const row = $('patUseRow'); if (row) row.hidden = mode !== 'amiga';
+  const fillBtn = $('patAsFill'), brushBtn = $('patAsBrush');
+  if (fillBtn) fillBtn.classList.toggle('active', patUse === 'fill');
+  if (brushBtn) brushBtn.classList.toggle('active', patUse === 'brush');
   const pats = mode === 'amiga' ? AD.PATTERNS : CP;
   const pal = paletteRGB();
   pats.forEach((rows, idx) => {
@@ -612,13 +643,33 @@ function refreshPatterns() {
     c.className = 'pat' + ((mode === 'amiga' ? engA.pattern : engC.activePattern) === idx ? ' active' : '');
     const g = c.getContext('2d');
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      const on = mode === 'amiga' ? ((rows[y] >> (7 - x)) & 1) : ((rows[y] >> (7 - x)) & 1);
-      g.fillStyle = on ? `rgb(${pal[fgColor()].join(',')})` : `rgb(${pal[bkColor()].join(',')})`;
+      const on = (rows[y] >> (7 - x)) & 1;
+      /* C64: set bit = dither bit (upper nibble = BK on LMB), cleared = FG */
+      const fgOn = mode === 'amiga' ? on : (idx === 0 || !on);
+      g.fillStyle = fgOn ? `rgb(${pal[fgColor()].join(',')})` : `rgb(${pal[bkColor()].join(',')})`;
       g.fillRect(x * 3, y * 3, 3, 3);
     }
+    c.title = mode === 'amiga'
+      ? `Pattern ${idx} — use as ${patUse}`
+      : `C64 dither pattern ${idx} (brush + fill)`;
     c.onclick = () => {
-      if (mode === 'amiga') engA.pattern = idx; else engC.activePattern = idx;
-      refreshPatterns();
+      if (mode === 'amiga') {
+        engA.pattern = idx;
+        if (patUse === 'fill') {
+          engA.fillType = 'pattern';
+          $('fillSel').value = 'pattern';
+          toast(`Pattern ${idx} set as Fill`);
+        } else {
+          engA.brush = { w: 8, h: 8, bits: patternBits(rows) };
+          engA.brushIdx = -1; engA.sizeBrush = false; engA.brushSize = 1;
+          $('brushSel').value = 'custom'; $('brushSize').value = '1'; $('sizeOut').textContent = '1';
+          toast(`Pattern ${idx} set as Brush`);
+        }
+      } else {
+        engC.activePattern = idx;
+        toast(`C64 dither pattern ${idx}`);
+      }
+      refreshPatterns(); render();
     };
     box.appendChild(c);
   });
@@ -1169,6 +1220,8 @@ function initUI() {
   for (let i = 0; i < AD.BRUSHES.length; i++) $('brushSel').add(new Option(AD.BRUSHES[i].name, String(i)));
   $('brushSel').add(new Option('Custom size', 'size'));
   $('brushSel').add(new Option('Custom (grabbed)', 'custom'));
+  if ($('patAsFill')) $('patAsFill').onclick = () => { patUse = 'fill'; refreshPatterns(); toast('Patterns used as Fill'); };
+  if ($('patAsBrush')) $('patAsBrush').onclick = () => { patUse = 'brush'; refreshPatterns(); toast('Patterns used as Brush'); };
   $('brushSel').onchange = () => {
     const v = $('brushSel').value;
     if (v === 'custom') { engA.sizeBrush = false; if (engA.brush) engA.brushIdx = -1; }
